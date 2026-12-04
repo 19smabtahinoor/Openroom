@@ -24,6 +24,7 @@ import {
   Users,
   Video,
   VideoOff,
+  Volume2,
 } from 'lucide-react';
 import { MenuItem, Popover } from './ui';
 import { DeviceMenu, NoiseMenu } from './Devices';
@@ -134,12 +135,12 @@ export default function ControlBar(c) {
         </Btn>
 
         <Btn
-          active={c.presenting}
-          onClick={c.presenting ? c.onStopShare : c.onStartShare}
-          label={c.presenting ? 'Stop presenting' : 'Present now'}
+          active={c.presenting || c.sharingAudio}
+          onClick={c.presenting || c.sharingAudio ? c.onStopShare : c.onStartShare}
+          label={c.presenting ? 'Stop presenting' : c.sharingAudio ? 'Stop sharing audio' : 'Present screen with audio'}
           className="hide-xs"
         >
-          {c.presenting ? <MonitorX size={22} /> : <MonitorUp size={22} />}
+          {c.presenting || c.sharingAudio ? <MonitorX size={22} /> : <MonitorUp size={22} />}
         </Btn>
 
         <Btn active={c.hand} onClick={c.onToggleHand} label={c.hand ? 'Lower hand (Ctrl + Alt + H)' : 'Raise hand (Ctrl + Alt + H)'}>
@@ -163,9 +164,23 @@ export default function ControlBar(c) {
             <MenuItem icon={SmilePlus} onClick={() => (close(), c.onToggleReactions())}>
               Reactions
             </MenuItem>
-            <MenuItem icon={c.presenting ? MonitorX : MonitorUp} onClick={() => (close(), c.presenting ? c.onStopShare() : c.onStartShare())}>
-              {c.presenting ? 'Stop presenting' : 'Present now'}
-            </MenuItem>
+            {(c.presenting || c.sharingAudio) ? (
+              <MenuItem icon={MonitorX} onClick={() => (close(), c.onStopShare())}>
+                Stop sharing
+              </MenuItem>
+            ) : (
+              <>
+                <MenuItem icon={MonitorUp} onClick={() => (close(), c.onStartShare())} hint="Choose a tab and enable its audio">
+                  Share screen with audio
+                </MenuItem>
+                <MenuItem icon={MonitorUp} onClick={() => (close(), c.onStartShareSilent())}>
+                  Share screen only
+                </MenuItem>
+                <MenuItem icon={Volume2} onClick={() => (close(), c.onStartAudioOnly())} hint="Choose a browser tab with audio">
+                  Share audio only
+                </MenuItem>
+              </>
+            )}
             <MenuItem icon={PictureInPicture2} disabled={!c.pipSupported} onClick={() => (close(), c.onPip())}>
               {!c.pipSupported ? 'Mini window needs Chrome or Edge' : c.pipOpen ? 'Close mini window' : 'Open mini window'}
             </MenuItem>

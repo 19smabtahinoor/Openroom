@@ -79,8 +79,8 @@ const newRoom = (code) => ({
 const isEmpty = (room) => !Object.keys(room.participants).length && !Object.keys(room.waiting).length;
 
 function publicInfo(p) {
-  const { id, name, avatar, audio, video, hand, handAt, presenting, cc, rec, joinedAt } = p;
-  return { id, name, avatar, audio, video, hand, handAt, presenting, cc, rec: !!rec, joinedAt };
+  const { id, name, avatar, audio, video, hand, handAt, presenting, sharingAudio, cc, rec, joinedAt } = p;
+  return { id, name, avatar, audio, video, hand, handAt, presenting, sharingAudio, cc, rec: !!rec, joinedAt };
 }
 const waitingList = (room) => Object.values(room.waiting).map(({ id, name, avatar, at }) => ({ id, name, avatar, at }));
 
@@ -117,6 +117,7 @@ function addParticipant(room, info, fx) {
     hand: false,
     handAt: 0,
     presenting: false,
+    sharingAudio: false,
     cc: false,
     joinedAt: Date.now(),
   };
@@ -438,7 +439,7 @@ export async function attachSignaling(httpServer, { rotateAfter = 0 } = {}) {
         const p = room?.participants[pid];
         if (!p) return;
         const out = {};
-        for (const k of ['audio', 'video', 'hand', 'presenting', 'cc', 'rec']) {
+        for (const k of ['audio', 'video', 'hand', 'presenting', 'sharingAudio', 'cc', 'rec']) {
           if (k in patch) out[k] = p[k] = !!patch[k];
         }
         if ('name' in patch && !p.userId) out.name = p.name = clean(patch.name, 60) || p.name;

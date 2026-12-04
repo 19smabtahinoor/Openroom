@@ -3114,17 +3114,16 @@ html.theme-dark body {
 .hx-main {
   position: relative;
   z-index: 1;
-  flex: 1;
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: clamp(8px, 3vh, 40px) clamp(16px, 4vw, 48px) 40px;
+  padding: clamp(8px, 2vh, 24px) clamp(16px, 4vw, 48px) 32px;
 }
 .hx-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   align-items: center;
-  gap: clamp(32px, 5vw, 80px);
+  gap: clamp(28px, 4vw, 64px);
 }
 .hx-hello {
   color: var(--acc);
@@ -3136,11 +3135,11 @@ html.theme-dark body {
   font-family: var(--display);
   font-stretch: 82%;
   font-weight: 720;
-  font-size: clamp(50px, 6.4vw, 88px);
-  line-height: 0.95;
-  letter-spacing: -0.012em;
-  margin: 0 0 26px;
-  max-width: 11ch;
+  font-size: clamp(50px, 5.6vw, 76px);
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  margin: 0 0 20px;
+  max-width: 13ch;
   text-wrap: balance;
 }
 .hx-chip {
@@ -3163,7 +3162,7 @@ html.theme-dark body {
 }
 .hx-lede {
   color: var(--tx-2);
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1.55;
   max-width: 34em;
   margin: 0;
@@ -3173,7 +3172,7 @@ html.theme-dark body {
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 34px;
+  margin-top: 26px;
 }
 .hx-split {
   display: inline-flex;
@@ -3226,15 +3225,18 @@ html.theme-dark body {
   gap: 10px;
   flex: 1;
   min-width: 250px;
-  max-width: 340px;
+  max-width: 380px;
   height: 54px;
-  padding: 0 6px 0 16px;
-  border-bottom: 2px solid var(--line-2);
+  padding: 0 8px 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
   color: var(--tx-3);
-  transition: border-color 0.15s;
+  transition: border-color 0.15s, background 0.15s;
 }
 .hx-join:focus-within {
   border-color: var(--acc);
+  background: rgba(255, 255, 255, 0.055);
   color: var(--tx-2);
 }
 .hx-join input {
@@ -3266,7 +3268,7 @@ html.theme-dark body {
 .hx-points {
   list-style: none;
   padding: 0;
-  margin: 36px 0 0;
+  margin: 28px 0 0;
   display: grid;
   gap: 10px;
   color: var(--tx-2);
@@ -3287,13 +3289,17 @@ html.theme-dark body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   min-width: 0;
+  padding: 20px 22px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 24px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
 }
 .hx-dial {
   position: relative;
   width: 100%;
-  max-width: 470px;
+  max-width: 390px;
   aspect-ratio: 1;
 }
 .hx-dial svg {
@@ -3427,7 +3433,7 @@ html.theme-dark body {
   align-items: center;
   gap: 2px;
   width: 100%;
-  max-width: 470px;
+  max-width: 390px;
 }
 .hx-day {
   position: relative;
@@ -3478,8 +3484,8 @@ html.theme-dark body {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
   gap: clamp(28px, 5vw, 64px);
-  margin-top: clamp(48px, 8vh, 88px);
-  padding-top: 32px;
+  margin-top: clamp(36px, 5vh, 56px);
+  padding-top: 24px;
   border-top: 1px solid var(--line);
 }
 .hx-sec-head {
@@ -3828,13 +3834,26 @@ html.theme-dark body {
     grid-template-columns: minmax(0, 1fr);
   }
   .hx-copy h1 {
-    max-width: 12ch;
+    max-width: 13ch;
   }
   .hx-dial {
-    max-width: 400px;
+    max-width: 360px;
+  }
+  .hx-week {
+    max-width: 360px;
+  }
+  .hx-day-panel {
+    width: 100%;
   }
 }
 @media (max-width: 600px) {
+  .hx-main {
+    padding-top: 8px;
+  }
+  .hx-copy h1 {
+    font-size: clamp(46px, 14vw, 64px);
+    max-width: 12ch;
+  }
   .hx-actions {
     flex-direction: column;
     align-items: stretch;
@@ -3844,6 +3863,11 @@ html.theme-dark body {
   }
   .hx-join {
     max-width: none;
+    width: 100%;
+  }
+  .hx-day-panel {
+    padding: 14px 10px 8px;
+    border-radius: 18px;
   }
   .hx-time {
     min-width: 64px;

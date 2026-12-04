@@ -40,6 +40,7 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [screenTrack, setScreenTrack] = useState(null);
+  const [screenAudioTrack, setScreenAudioTrack] = useState(null);
   const [hand, setHand] = useState(false);
   const [ccOn, setCcOn] = useState(false);
   const [captions, setCaptions] = useState({});
@@ -59,17 +60,18 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   const localLevel = useTrackLevel(media.audioTrack, media.micOn);
 
   const myState = {
-    audio: media.micOn,
+    audio: media.micOn || !!screenAudioTrack,
     video: media.camOn && !!media.videoTrack,
     hand,
     presenting: !!screenTrack,
     cc: ccOn,
     rec: !!rec,
+    sharingAudio: !!screenAudioTrack,
   };
 
   // Always-current values for socket handlers registered once.
   const latest = useRef({});
-  latest.current = { panel, peers, selfId, hostId, media, settings, screenTrack, waiting, myState, onLeave, name, avatar, getToken, streams };
+  latest.current = { panel, peers, selfId, hostId, media, settings, screenTrack, screenAudioTrack, waiting, myState, onLeave, name, avatar, getToken, streams };
 
   useWakeLock(true);
 
@@ -109,6 +111,31 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   useEffect(() => {
     meshRef.current?.setTrack('audio', media.audioTrack);
   }, [media.audioTrack]);
+  useEffect(() => {
+    if (!screenAudioTrack) {
+      meshRef.current?.setTrack('audio', media.audioTrack);
+      return;
+    }
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) {
+      push('Audio sharing is not supported in this browser');
+      setScreenAudioTrack(null);
+      return;
+    }
+
+    const context = new AudioContextClass();
+    const destination = context.createMediaStreamDestination();
+    for (const track of [media.audioTrack, screenAudioTrack]) {
+      if (!track) continue;
+      context.createMediaStreamSource(new MediaStream([track])).connect(destination);
+    }
+    context.resume().catch(() => {});
+    meshRef.current?.setTrack('audio', destination.stream.getAudioTracks()[0]);
+    return () => {
+      meshRef.current?.setTrack('audio', media.audioTrack);
+      context.close().catch(() => {});
+    };
+  }, [screenAudioTrack, media.audioTrack, push]);
   useEffect(() => {
     meshRef.current?.setTrack('video', screenTrack || media.videoTrack);
   }, [media.videoTrack, screenTrack]);
@@ -324,29 +351,51 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
 
   const stopShare = useCallback(() => {
     latest.current.screenTrack?.stop();
+    latest.current.screenAudioTrack?.stop();
     setScreenTrack(null);
+    setScreenAudioTrack(null);
   }, []);
 
-  const startShare = useCallback(async () => {
+  const startShare = useCallback(async (mode = 'screen-audio') => {
     if (!canShare) return push('The host turned off screen sharing');
     if (!navigator.mediaDevices?.getDisplayMedia) return push("Screen sharing isn't supported on this device");
     try {
-      const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: false });
+      const audioOnly = mode === 'audio-only';
+      const s = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30 } },
+        audio: mode !== 'screen-only',
+      });
       const t = s.getVideoTracks()[0];
-      t.contentHint = 'detail';
-      t.addEventListener('ended', () => setScreenTrack((cur) => (cur === t ? null : cur)));
+      const audioTrack = s.getAudioTracks()[0] || null;
+      if (audioOnly) t?.stop();
+      if (audioOnly && !audioTrack) {
+        s.getTracks().forEach((track) => track.stop());
+        push('This source does not provide shareable audio. Choose a browser tab with audio enabled.');
+        return;
+      }
+      if (t && !audioOnly) {
+        t.contentHint = 'detail';
+        t.addEventListener('ended', stopShare, { once: true });
+      }
+      if (audioTrack) audioTrack.addEventListener('ended', () => setScreenAudioTrack((cur) => (cur === audioTrack ? null : cur)), { once: true });
       latest.current.screenTrack?.stop();
-      setScreenTrack(t);
+      latest.current.screenAudioTrack?.stop();
+      setScreenTrack(audioOnly ? null : t);
+      setScreenAudioTrack(audioTrack);
+      if (mode === 'screen-audio' && !audioTrack) push('This source did not share audio. Choose a browser tab and enable Share tab audio.');
       setPinnedId(null);
     } catch (e) {
       if (e?.name !== 'NotAllowedError') push('Could not start presenting');
     }
-  }, [canShare, push]);
+  }, [canShare, push, stopShare]);
 
   // Present right away if the user chose "Present" in the lobby.
   useEffect(() => {
     if (startPresenting) startShare();
-    return () => latest.current.screenTrack?.stop();
+    return () => {
+      latest.current.screenTrack?.stop();
+      latest.current.screenAudioTrack?.stop();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -362,7 +411,7 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
       m.setCam(false);
       push('The host turned off video for everyone');
     }
-    if (!settings.screenshare && latest.current.screenTrack) {
+    if (!settings.screenshare && (latest.current.screenTrack || latest.current.screenAudioTrack)) {
       stopShare();
       push('The host turned off screen sharing');
     }
@@ -451,6 +500,7 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   recRef.current = rec;
   const voiceTracks = () => [
     latest.current.media.audioTrack,
+    latest.current.screenAudioTrack,
     ...Object.values(latest.current.streams || {}).flatMap((s) => s?.getAudioTracks() || []),
   ];
   const beginRecording = async () => {
@@ -476,7 +526,7 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   useEffect(() => {
     rec?.setAudioTracks(voiceTracks());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rec, streams, media.audioTrack]);
+  }, [rec, streams, media.audioTrack, screenAudioTrack]);
   // Leaving the meeting finishes and saves the recording.
   useEffect(() => () => recRef.current?.stop(), []);
 
@@ -531,9 +581,10 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
     name,
     avatar,
     isSelf: true,
-    audio: media.micOn,
+    audio: media.micOn || !!screenAudioTrack,
     video: !!(screenTrack || media.videoTrack),
     presenting: !!screenTrack,
+    sharingAudio: !!screenAudioTrack,
     rec: !!rec,
     hand,
     videoTrack: screenTrack || media.videoTrack,
@@ -647,7 +698,10 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
         canReact={canReact}
         onReact={(e) => socket.emit('reaction', e)}
         presenting={!!screenTrack}
+        sharingAudio={!!screenAudioTrack}
         onStartShare={startShare}
+        onStartShareSilent={() => startShare('screen-only')}
+        onStartAudioOnly={() => startShare('audio-only')}
         onStopShare={stopShare}
         hand={hand}
         onToggleHand={() => setHand((h) => !h)}

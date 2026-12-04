@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Hand, MicOff, Pin, PinOff, WifiOff } from 'lucide-react';
+import { Hand, MicOff, Pin, PinOff, Volume2, WifiOff } from 'lucide-react';
 import { TrackVideo } from './ui';
 import { hueFor, initials } from '../lib/utils';
 
@@ -47,7 +47,7 @@ export function Tile({ p, pinned, onPin, canPin, className = '', style, isHost }
   const hue = hueFor(p.name);
   const hasVideo = p.isSelf ? !!p.videoTrack : (p.video || p.presenting) && (p.stream?.getVideoTracks().length ?? 0) > 0;
   const connecting = !p.isSelf && p.conn && p.conn !== 'connected';
-  const label = p.isSelf ? (p.presenting ? 'You (presenting)' : p.name) : p.presenting ? `${p.name} (presenting)` : p.name;
+  const label = p.isSelf ? (p.presenting ? 'You (presenting)' : p.sharingAudio ? 'You (sharing audio)' : p.name) : p.presenting ? `${p.name} (presenting)` : p.sharingAudio ? `${p.name} (sharing audio)` : p.name;
   return (
     <div
       className={`tile ${p.speaking ? 'speaking' : ''} ${className}`}
@@ -98,6 +98,7 @@ export function Tile({ p, pinned, onPin, canPin, className = '', style, isHost }
       )}
       <span className="tile-name">
         {pinned && <Pin size={13} />}
+        {p.sharingAudio && <Volume2 size={13} aria-label="Sharing audio" />}
         {label}
         {isHost && <em className="host-tag">Host</em>}
       </span>
