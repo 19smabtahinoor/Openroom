@@ -168,7 +168,7 @@ export default function Home() {
               </Popover>
             </div>
           ) : auth.enabled ? (
-            <button className="signin-btn" onClick={auth.signIn}>
+            <button className="signin-btn" onClick={auth.signInWithGoogle}>
               <GoogleIcon /> Sign in
             </button>
           ) : (

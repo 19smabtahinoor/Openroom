@@ -80,7 +80,7 @@ export default function Lobby({ code, media, name, setName, peek, connected, joi
           <div className="lobby-user">
             {name.trim() && !editName && <span>{name}</span>}
             {auth.enabled && (
-              <button className="signin-btn" onClick={auth.signIn}>
+              <button className="signin-btn" onClick={auth.signInWithGoogle}>
                 <GoogleIcon /> Sign in
               </button>
             )}
@@ -180,47 +180,60 @@ export default function Lobby({ code, media, name, setName, peek, connected, joi
           )}
           <p className="here-text">{whoIsHere(peek)}</p>
           {mustKnock && <p className="knock-text">Someone in the call will need to let you in</p>}
-
-          {editName && !auth.isSignedIn && (
-            <form
-              className="name-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (name.trim()) submit(false);
-              }}
-            >
-              <input
-                ref={nameRef}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="What's your name?"
-                aria-label="Your name"
-                maxLength={60}
-                autoFocus
-              />
-            </form>
+          {auth.failed && (
+            <p className="knock-text">Google sign-in couldn't load on this address, so you're joining as a guest.</p>
           )}
 
-          <button className="btn-primary join-now" onClick={() => submit(false)} disabled={!canJoin && !!name.trim()}>
-            {joining ? 'Joining…' : !connected ? 'Connecting…' : mustKnock ? 'Ask to join' : 'Join now'}
-          </button>
-          {error && <p className="warn small">{error}</p>}
+          {auth.enabled && !auth.isSignedIn ? (
+            <div className="signin-gate">
+              <p>Sign in with your Google account to join this meeting</p>
+              <button className="google-btn" onClick={auth.signInWithGoogle} disabled={!auth.loaded}>
+                <GoogleIcon size={20} /> {auth.loaded ? 'Continue with Google' : 'Loading…'}
+              </button>
+              <small>People in the call will see your Google name and photo.</small>
+              <button className="link-btn" onClick={auth.signIn} disabled={!auth.loaded}>
+                Other sign-in options
+              </button>
+            </div>
+          ) : (
+            <>
+              {editName && !auth.isSignedIn && (
+                <form
+                  className="name-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (name.trim()) submit(false);
+                  }}
+                >
+                  <input
+                    ref={nameRef}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="What's your name?"
+                    aria-label="Your name"
+                    maxLength={60}
+                    autoFocus
+                  />
+                </form>
+              )}
 
-          <div className="other-options">
-            <button className="link-btn" onClick={() => submit(true)} disabled={!canJoin}>
-              <MonitorUp size={18} /> Present
-            </button>
-            {!editName && !auth.isSignedIn && (
-              <button className="link-btn" onClick={() => setEditName(true)}>
-                Not {name.trim()}? Change name
+              <button className="btn-primary join-now" onClick={() => submit(false)} disabled={!canJoin && !!name.trim()}>
+                {joining ? 'Joining…' : !connected ? 'Connecting…' : mustKnock ? 'Ask to join' : 'Join now'}
               </button>
-            )}
-            {auth.enabled && !auth.isSignedIn && (
-              <button className="link-btn" onClick={auth.signIn}>
-                <GoogleIcon size={16} /> Sign in with Google
-              </button>
-            )}
-          </div>
+
+              <div className="other-options">
+                <button className="link-btn" onClick={() => submit(true)} disabled={!canJoin}>
+                  <MonitorUp size={18} /> Present
+                </button>
+                {!editName && !auth.isSignedIn && (
+                  <button className="link-btn" onClick={() => setEditName(true)}>
+                    Not {name.trim()}? Change name
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          {error && <p className="warn small">{error}</p>}
           <p className="code-line">
             Meeting code <strong>{code}</strong>
           </p>

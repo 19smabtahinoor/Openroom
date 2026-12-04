@@ -7,6 +7,8 @@ Built with React + Vite on the front end and a small Node.js / Socket.IO signali
 ## Features
 
 - **Home**: join with a code or link, start an instant meeting, create a link for later, schedule meetings on a week calendar (saved in your browser), recent meetings
+- **Accounts**: optional Google sign-in through Clerk, with your name and photo shown in meetings
+- **Noise cancellation**: Off / Standard / Strong (an extra filter chain plus an adaptive noise gate), with echo cancellation and automatic volume toggles
 - **Lobby ("Ready to join?")**: camera preview, mic/camera toggles, mic level, device pickers (mic, speaker, camera), "who's in the call", "Join now", "Ask to join", "Present"
 - **Missing devices handled**: no mic or camera, or a blocked one, shows a warning tooltip and you can still join, see and hear everyone
 - **In the call**:
@@ -37,6 +39,26 @@ Open http://localhost:5173. Create a meeting, then open the same link in another
 npm run build
 npm start          # serves the app + signaling on http://localhost:3001 (PORT to change)
 ```
+
+## Sign in with Google (Clerk)
+
+With Clerk configured, **everyone must sign in with Google before joining a meeting**. The lobby shows "Continue with Google" instead of "Join now", and the server checks each person's Clerk session before letting them in. People join with their Google name and photo, and nobody can type in someone else's name.
+
+1. In the [Clerk Dashboard](https://dashboard.clerk.com), enable **Google** under *SSO connections*. Development instances use Clerk's shared Google credentials, so localhost works right away.
+2. Create `.env` (see `.env.example`) with both keys:
+   ```
+   VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
+   CLERK_SECRET_KEY=sk_test_...
+   ```
+3. Restart `npm run dev`.
+
+Without these keys, Openroom runs in guest mode, and people join with a typed-in name.
+
+**Production (e.g. https://openroom.ancode.space):** use your Clerk *production* instance keys (`pk_live_…`, `sk_live_…`). Set `VITE_CLERK_PUBLISHABLE_KEY` before `npm run build`, because it is built into the page, and set `CLERK_SECRET_KEY` on the server. Google sign-in in production needs your own Google OAuth client:
+- Authorized JavaScript origin: `https://openroom.ancode.space`
+- Authorized redirect URI: `https://clerk.ancode.space/v1/oauth_callback` (confirm it in Clerk under SSO connections → Google → custom credentials)
+
+Keep keys in git-ignored local files: the production publishable key goes in `.env.production.local` (used only by `npm run build`). On a hosting provider, set the same variables in its dashboard instead. Local `npm run dev` needs a development key (`pk_test_…`) in `.env.local`, because live keys only work on your real domain.
 
 ## Using it across devices and networks
 

@@ -1,4 +1,8 @@
 node_modules
 dist
-.env
 *.log
+.clerk
+
+# env files stay local; only the example is committed
+.env*
+!.env.example

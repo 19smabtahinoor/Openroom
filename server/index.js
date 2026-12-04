@@ -9,6 +9,16 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { createClerkClient, verifyToken } from '@clerk/backend';
+
+// Load .env.local / .env if present (never overrides real environment variables).
+for (const f of ['.env.local', '.env']) {
+  try {
+    process.loadEnvFile?.(f);
+  } catch {
+    /* file not present */
+  }
+}
 
 const PORT = Number(process.env.PORT) || 3001;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -18,6 +28,31 @@ const MAX_MESSAGES = 500;
 const CODE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REACTIONS = ['💖', '👍', '🎉', '👏', '😂', '😮', '😢', '🤔', '👎'];
 const SETTING_KEYS = ['quickAccess', 'chat', 'screenshare', 'reactions', 'mic', 'video'];
+
+/* ------------------------------------------------------------------- auth */
+// With CLERK_SECRET_KEY set, every participant must be signed in: the server
+// verifies their Clerk session token and takes name + photo from Clerk itself.
+const CLERK_SECRET_KEY = process.env.CLERK_SECRET_KEY || '';
+const AUTH_REQUIRED = !!CLERK_SECRET_KEY;
+const clerk = AUTH_REQUIRED ? createClerkClient({ secretKey: CLERK_SECRET_KEY }) : null;
+const userCache = new Map(); // userId -> { at, profile }
+
+async function verifyUser(token) {
+  if (!token || typeof token !== 'string') return null;
+  const { data, errors } = await verifyToken(token, { secretKey: CLERK_SECRET_KEY });
+  if (errors || !data?.sub) return null;
+  const hit = userCache.get(data.sub);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.profile;
+  const u = await clerk.users.getUser(data.sub);
+  const email = u.emailAddresses?.find((e) => e.id === u.primaryEmailAddressId)?.emailAddress || '';
+  const profile = {
+    userId: u.id,
+    name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username || email.split('@')[0] || 'User',
+    avatar: u.hasImage ? u.imageUrl : '',
+  };
+  userCache.set(u.id, { at: Date.now(), profile });
+  return profile;
+}
 
 const app = express();
 const server = createServer(app);
@@ -43,7 +78,7 @@ function iceServers() {
   return list;
 }
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: rooms.size, authRequired: AUTH_REQUIRED }));
 app.get('/api/ice', (_req, res) => res.json({ iceServers: iceServers() }));
 
 // Serve the built client in production.
@@ -227,18 +262,29 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('room:join', (payload, cb) => {
+  socket.on('room:join', async (payload, cb) => {
     const reply = typeof cb === 'function' ? cb : () => {};
     const code = clean(payload?.code, 40).toLowerCase();
     if (!CODE_RE.test(code)) return reply({ error: 'Invalid meeting code' });
+
+    let profile = null;
+    if (AUTH_REQUIRED) {
+      try {
+        profile = await verifyUser(payload?.token);
+      } catch (e) {
+        console.warn('[auth] verification failed:', e?.message || e);
+      }
+      if (!profile) return reply({ error: 'Please sign in with Google to join this meeting', code: 'auth' });
+    }
     leave(socket);
 
     const room = getRoom(code);
     const info = {
       id: socket.id,
       clientId: clean(payload?.clientId, 80) || socket.id,
-      name: clean(payload?.name, 60) || 'Guest',
-      avatar: cleanAvatar(payload?.avatar),
+      name: profile ? clean(profile.name, 60) : clean(payload?.name, 60) || 'Guest',
+      avatar: profile ? profile.avatar : cleanAvatar(payload?.avatar),
+      userId: profile?.userId || '',
       audio: !!payload?.audio,
       video: !!payload?.video,
       at: Date.now(),
@@ -391,4 +437,5 @@ io.on('connection', (socket) => {
 
 server.listen(PORT, () => {
   console.log(`Openroom server listening on http://localhost:${PORT}`);
+  console.log(AUTH_REQUIRED ? 'Sign-in required to join (Clerk)' : 'Guests can join (set CLERK_SECRET_KEY to require sign-in)');
 });

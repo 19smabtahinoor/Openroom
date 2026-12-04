@@ -20,7 +20,7 @@ const LAYOUTS = [
   { id: 'sidebar', title: 'Sidebar', sub: 'Active speaker large, everyone else on the side' },
 ];
 
-export default function Meeting({ socket, code, join, media, name, avatar, iceServers, startPresenting, onLeave }) {
+export default function Meeting({ socket, code, join, media, name, avatar, getToken, iceServers, startPresenting, onLeave }) {
   const [selfId, setSelfId] = useState(join.self.id);
   const [peers, setPeers] = useState(() => toMap(join.peers));
   const [hostId, setHostId] = useState(join.hostId);
@@ -62,7 +62,7 @@ export default function Meeting({ socket, code, join, media, name, avatar, iceSe
 
   // Always-current values for socket handlers registered once.
   const latest = useRef({});
-  latest.current = { panel, peers, selfId, hostId, media, settings, screenTrack, waiting, myState, onLeave, name, avatar };
+  latest.current = { panel, peers, selfId, hostId, media, settings, screenTrack, waiting, myState, onLeave, name, avatar, getToken };
 
   useWakeLock(true);
 
@@ -199,17 +199,20 @@ export default function Meeting({ socket, code, join, media, name, avatar, iceSe
       removed: () => L().onLeave('removed'),
       ended: () => L().onLeave('ended'),
       disconnect: () => setOnline(false),
-      connect: () => {
+      connect: async () => {
         // Socket came back after a network drop: rejoin and rebuild every peer connection.
         const st = L().myState;
+        const token = await L().getToken?.().catch(() => null);
         socket.emit(
           'room:join',
-          { code, name: L().name, avatar: L().avatar, clientId: getClientId(), audio: st.audio, video: st.video, rejoin: true },
+          { code, name: L().name, avatar: L().avatar, token, clientId: getClientId(), audio: st.audio, video: st.video, rejoin: true },
           (res) => {
             setOnline(true);
             if (res?.status === 'joined') {
               applyJoin(res);
               socket.emit('state', L().myState);
+            } else if (res?.code === 'auth') {
+              L().onLeave('left');
             } else if (res?.status === 'waiting') {
               push('Reconnected. Waiting for the host to let you back in…');
             }

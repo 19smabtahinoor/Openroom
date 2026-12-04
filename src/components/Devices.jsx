@@ -184,7 +184,7 @@ export function SettingsDialog({ open, onClose, media }) {
   const section = SECTIONS.find((x) => x.id === tab);
   const signIn = () => {
     onClose();
-    auth.signIn();
+    auth.signInWithGoogle();
   };
 
   return (

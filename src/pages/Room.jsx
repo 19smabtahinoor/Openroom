@@ -70,19 +70,21 @@ export default function Room() {
   }, [socket, phase, code]);
 
   const join = useCallback(
-    (present = false) => {
+    async (present = false) => {
       const n = name.trim();
       if (!n || !socket) return;
+      if (auth.enabled && !auth.isSignedIn) return auth.signInWithGoogle();
       setStoredName(n);
       setJoinError('');
       presentOnJoin.current = present;
       setPhase('joining');
+      const token = await auth.getToken().catch(() => null);
       socket.emit(
         'room:join',
-        { code, name: n, avatar, clientId: getClientId(), audio: media.micOn, video: media.camOn },
+        { code, name: n, avatar, token, clientId: getClientId(), audio: media.micOn, video: media.camOn },
         (res) => {
           if (res?.error) {
-            setJoinError(res.error);
+            setJoinError(res.code === 'auth' ? 'Your sign-in expired. Please sign in with Google again.' : res.error);
             setPhase('lobby');
           } else if (res?.status === 'waiting') {
             setPhase('waiting');
@@ -93,7 +95,7 @@ export default function Room() {
         },
       );
     },
-    [name, avatar, socket, code, media.micOn, media.camOn],
+    [name, avatar, auth, socket, code, media.micOn, media.camOn],
   );
 
   const leave = useCallback(
@@ -131,6 +133,7 @@ export default function Room() {
         media={media}
         name={name.trim()}
         avatar={avatar}
+        getToken={auth.getToken}
         iceServers={iceServers}
         startPresenting={presentOnJoin.current}
         onLeave={leave}
