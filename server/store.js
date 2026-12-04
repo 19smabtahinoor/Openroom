@@ -13,6 +13,9 @@
  * Usage totals (no names or meeting codes, just sums) are kept for the home
  * page: addStats() adds to them, setLive() tracks meetings in progress and
  * getStats() reads both.
+ *
+ * A meeting's whiteboard shapes, AI-notes transcript and summary live next to
+ * the room and are deleted with it.
  */
 import crypto from 'node:crypto';
 import { redisUrl } from './config.js';
@@ -21,6 +24,9 @@ const MAX_MESSAGES = 500;
 const SEEN_TTL = 48 * 3600;
 const LIVE_STALE_MS = 2 * 60_000; // no heartbeat from a meeting for this long: it's over
 const STAT_FIELDS = ['meetings', 'meetingMs', 'personMs'];
+export const MAX_SHAPES = 3000; // per whiteboard
+const MAX_NOTES = 4000; // transcript lines per meeting
+const byZ = (a, b) => a.z - b.z;
 
 /** Sums the in-progress meetings, ignoring any that stopped sending heartbeats. */
 function liveTotals(live, liveAt, now) {
@@ -66,11 +72,22 @@ function memoryStore() {
   const stats = { meetings: 0, meetingMs: 0, personMs: 0, longestMs: 0 };
   const liveRooms = {}; // code -> { people, since, joined }
   const liveAt = {}; // code -> last heartbeat
+  const boards = new Map(); // code -> Map(id -> shape)
+  const notes = new Map(); // code -> [line]
+  const summaries = new Map(); // code -> summary
+  const writing = new Map(); // code -> until (a summary is being written)
 
   const drop = (code) => {
     rooms.delete(code);
     seen.delete(code);
     msgs.delete(code);
+    boards.delete(code);
+    notes.delete(code);
+    summaries.delete(code);
+  };
+  const board = (code) => {
+    if (!boards.has(code)) boards.set(code, new Map());
+    return boards.get(code);
   };
   const live = (code) => {
     const r = rooms.get(code);
@@ -120,6 +137,45 @@ function memoryStore() {
     async getMessages(code, n = 200) {
       return (msgs.get(code) || []).slice(-n);
     },
+    async addShapes(code, shapes) {
+      const b = board(code);
+      if (b.size + shapes.length > MAX_SHAPES) return false;
+      for (const sh of shapes) b.set(sh.id, sh);
+      return true;
+    },
+    async delShapes(code, ids) {
+      const b = boards.get(code);
+      for (const id of ids) b?.delete(id);
+    },
+    async clearShapes(code) {
+      boards.delete(code);
+    },
+    async getShapes(code) {
+      return [...(boards.get(code)?.values() || [])].sort(byZ);
+    },
+    async addNote(code, line) {
+      const l = notes.get(code) || [];
+      l.push(line);
+      if (l.length > MAX_NOTES) l.splice(0, l.length - MAX_NOTES);
+      notes.set(code, l);
+    },
+    async getNotes(code) {
+      return [...(notes.get(code) || [])];
+    },
+    async setSummary(code, summary) {
+      summaries.set(code, summary);
+    },
+    async getSummary(code) {
+      return summaries.get(code) || null;
+    },
+    async claimSummary(code, secs) {
+      if ((writing.get(code) || 0) > Date.now()) return false;
+      writing.set(code, Date.now() + secs * 1000);
+      return true;
+    },
+    async releaseSummary(code) {
+      writing.delete(code);
+    },
     async addStats(add) {
       for (const f of STAT_FIELDS) stats[f] += Math.round(add[f] || 0);
       if (add.longestMs > stats.longestMs) stats.longestMs = Math.round(add.longestMs);
@@ -167,6 +223,10 @@ function redisStore(url) {
     lock: (c) => `or:lock:${c}`,
     seen: (c) => `or:seen:${c}`,
     msgs: (c) => `or:msgs:${c}`,
+    board: (c) => `or:board:${c}`,
+    notes: (c) => `or:notes:${c}`,
+    summary: (c) => `or:summary:${c}`,
+    writing: (c) => `or:writing:${c}`,
     stats: 'or:stats',
     live: 'or:live',
     liveAt: 'or:live-at',
@@ -195,13 +255,16 @@ function redisStore(url) {
       try {
         const json = await r.get(K.room(code));
         const [save, result] = fn(json ? JSON.parse(json) : null);
-        if (save === null) await r.del(K.room(code), K.seen(code), K.msgs(code));
+        if (save === null) await r.del(K.room(code), K.seen(code), K.msgs(code), K.board(code), K.notes(code), K.summary(code));
         else if (save) {
           await r
             .multi()
             .set(K.room(code), JSON.stringify(save.room), 'EX', save.ttl)
             .expire(K.seen(code), save.ttl)
             .expire(K.msgs(code), save.ttl)
+            .expire(K.board(code), save.ttl)
+            .expire(K.notes(code), save.ttl)
+            .expire(K.summary(code), save.ttl)
             .exec();
         }
         return result;
@@ -230,7 +293,15 @@ function redisStore(url) {
     // Long meetings with no changes still need their keys kept alive.
     async refresh(code, ttl) {
       const r = await redis();
-      await r.multi().expire(K.room(code), ttl).expire(K.seen(code), ttl).expire(K.msgs(code), ttl).exec();
+      await r
+        .multi()
+        .expire(K.room(code), ttl)
+        .expire(K.seen(code), ttl)
+        .expire(K.msgs(code), ttl)
+        .expire(K.board(code), ttl)
+        .expire(K.notes(code), ttl)
+        .expire(K.summary(code), ttl)
+        .exec();
     },
     async addMessage(code, msg) {
       const r = await redis();
@@ -239,6 +310,58 @@ function redisStore(url) {
     async getMessages(code, n = 200) {
       const r = await redis();
       return (await r.lrange(K.msgs(code), -n, -1)).map((s) => JSON.parse(s));
+    },
+    async addShapes(code, shapes) {
+      const r = await redis();
+      if ((await r.hlen(K.board(code))) + shapes.length > MAX_SHAPES) return false;
+      const m = r.multi();
+      for (const sh of shapes) m.hset(K.board(code), sh.id, JSON.stringify(sh));
+      await m.expire(K.board(code), SEEN_TTL).exec();
+      return true;
+    },
+    async delShapes(code, ids) {
+      const r = await redis();
+      if (ids.length) await r.hdel(K.board(code), ...ids);
+    },
+    async clearShapes(code) {
+      const r = await redis();
+      await r.del(K.board(code));
+    },
+    async getShapes(code) {
+      const r = await redis();
+      return Object.values(await r.hgetall(K.board(code)))
+        .map((v) => JSON.parse(v))
+        .sort(byZ);
+    },
+    async addNote(code, line) {
+      const r = await redis();
+      await r
+        .multi()
+        .rpush(K.notes(code), JSON.stringify(line))
+        .ltrim(K.notes(code), -MAX_NOTES, -1)
+        .expire(K.notes(code), SEEN_TTL)
+        .exec();
+    },
+    async getNotes(code) {
+      const r = await redis();
+      return (await r.lrange(K.notes(code), 0, -1)).map((v) => JSON.parse(v));
+    },
+    async setSummary(code, summary) {
+      const r = await redis();
+      await r.set(K.summary(code), JSON.stringify(summary), 'EX', SEEN_TTL);
+    },
+    async getSummary(code) {
+      const r = await redis();
+      const v = await r.get(K.summary(code));
+      return v ? JSON.parse(v) : null;
+    },
+    async claimSummary(code, secs) {
+      const r = await redis();
+      return !!(await r.set(K.writing(code), '1', 'EX', secs, 'NX'));
+    },
+    async releaseSummary(code) {
+      const r = await redis();
+      await r.del(K.writing(code));
     },
     async addStats(add) {
       const r = await redis();

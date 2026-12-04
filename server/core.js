@@ -18,6 +18,8 @@ import { Server } from 'socket.io';
 import crypto from 'node:crypto';
 import { createClerkClient, verifyToken } from '@clerk/backend';
 import { createStore } from './store.js';
+import { cleanLive, cleanShapes } from './board.js';
+import { isPro, proUntil } from './pro.js';
 
 // Exactly the Vercel Function's route (api/socket.js), with no trailing slash:
 // Vercel serves a function only at its own path, not paths below it.
@@ -29,7 +31,7 @@ const STALE_MS = 60_000; // no heartbeat for this long: the person is gone
 const GONE_MS = 15_000; // a closed tab disappears after about this long
 const CODE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REACTIONS = ['💖', '👍', '🎉', '👏', '😂', '😮', '😢', '🤔', '👎'];
-const SETTING_KEYS = ['quickAccess', 'chat', 'screenshare', 'reactions', 'mic', 'video'];
+const SETTING_KEYS = ['quickAccess', 'chat', 'screenshare', 'reactions', 'mic', 'video', 'whiteboard', 'notes'];
 const AVATAR_RE = /^https:\/\/(img\.clerk\.com|images\.clerk\.dev|lh3\.googleusercontent\.com)\/[^\s"'<>]{1,600}$/;
 
 const rid = (n = 12) => crypto.randomBytes(n).toString('base64url');
@@ -57,6 +59,7 @@ async function verifyUser(token) {
     userId: u.id,
     name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username || email.split('@')[0] || 'User',
     avatar: u.hasImage ? u.imageUrl : '',
+    proUntil: proUntil(u.publicMetadata),
   };
   userCache.set(u.id, { at: Date.now(), profile });
   return profile;
@@ -73,14 +76,18 @@ const newRoom = (code) => ({
   admitted: [],
   hostId: null,
   hostClientId: null,
-  settings: { quickAccess: true, chat: true, screenshare: true, reactions: true, mic: true, video: true },
+  settings: { quickAccess: true, chat: true, screenshare: true, reactions: true, mic: true, video: true, whiteboard: true, notes: true },
+  board: { open: false },
+  notes: { on: false },
   createdAt: Date.now(),
 });
+/** Hosts can do anything; others only what the host allows (new settings default to allowed). */
+const allowed = (room, pid, key) => room.hostId === pid || room.settings[key] !== false;
 const isEmpty = (room) => !Object.keys(room.participants).length && !Object.keys(room.waiting).length;
 
 function publicInfo(p) {
   const { id, name, avatar, audio, video, hand, handAt, presenting, sharingAudio, cc, rec, joinedAt } = p;
-  return { id, name, avatar, audio, video, hand, handAt, presenting, sharingAudio, cc, rec: !!rec, joinedAt };
+  return { id, name, avatar, audio, video, hand, handAt, presenting, sharingAudio, cc, rec: !!rec, joinedAt, pro: isPro(p) };
 }
 const waitingList = (room) => Object.values(room.waiting).map(({ id, name, avatar, at }) => ({ id, name, avatar, at }));
 
@@ -90,6 +97,8 @@ function snapshot(room, self) {
     peers: Object.values(room.participants).filter((p) => p.id !== self.id).map(publicInfo),
     hostId: room.hostId,
     settings: room.settings,
+    board: room.board || { open: false },
+    notes: room.notes || { on: false },
     waiting: room.hostId === self.id ? waitingList(room) : [],
     createdAt: room.createdAt,
   };
@@ -121,6 +130,7 @@ function addParticipant(room, info, fx) {
     sharingAudio: false,
     cc: false,
     joinedAt: Date.now(),
+    proUntil: info.proUntil || 0, // see pro.js
   };
   if (!room.hostId) {
     room.hostId = info.id;
@@ -369,6 +379,7 @@ export async function attachSignaling(httpServer, { rotateAfter = 0 } = {}) {
           name: profile ? clean(profile.name, 60) : clean(payload?.name, 60) || 'Guest',
           avatar: profile ? profile.avatar : cleanAvatar(payload?.avatar),
           userId: profile?.userId || '',
+          proUntil: profile?.proUntil || 0,
           audio: !!payload?.audio,
           video: !!payload?.video,
           at: Date.now(),
@@ -505,6 +516,137 @@ export async function attachSignaling(httpServer, { rotateAfter = 0 } = {}) {
       if (!c || !(await inMeeting())) return;
       const { code, pid } = me();
       io.to(R(code)).except(P(pid)).emit('m', env('caption', { from: pid, text: clean(c.text, 500), final: !!c.final }));
+    });
+
+    /* ---- whiteboard ----
+     * A Pro member opens it for the whole meeting; then everyone the host
+     * allows can draw. Finished shapes are stored with the room; strokes in
+     * progress are only relayed, so others watch them being drawn. */
+
+    const warn = (tag) => (e) => console.warn(`[${tag}]`, e?.message || e);
+    /** The room and this person, if they're in it. */
+    async function mine() {
+      const { code, pid } = me();
+      if (!pid) return {};
+      const room = await store.get(code);
+      return { code, pid, room, p: room?.participants[pid] };
+    }
+
+    socket.on('wb:open', async (_, cb) => {
+      const reply = typeof cb === 'function' ? cb : () => {};
+      const { code, pid } = me();
+      if (!pid) return reply({ error: 'gone' });
+      await withRoom(code, (room, fx) => {
+        const p = room?.participants[pid];
+        if (!p) return reply({ error: 'gone' });
+        if (!isPro(p)) return reply({ error: 'pro' });
+        if (!allowed(room, pid, 'whiteboard')) return reply({ error: 'off' });
+        if (!room.board?.open) {
+          room.board = { open: true, by: pid, name: p.name, at: Date.now() };
+          fx.push(['emit', R(code), 'board', room.board]);
+        }
+        reply({ ok: true });
+      }).catch(warn('board'));
+    });
+
+    socket.on('wb:close', async () => {
+      const { code, pid } = me();
+      if (!pid) return;
+      await withRoom(code, (room, fx) => {
+        const p = room?.participants[pid];
+        if (!p || !room.board?.open || (room.hostId !== pid && room.board.by !== pid)) return;
+        room.board = { open: false, name: p.name };
+        fx.push(['emit', R(code), 'board', room.board]);
+      }).catch(warn('board'));
+    });
+
+    socket.on('wb:get', async (_, cb) => {
+      if (typeof cb !== 'function') return;
+      if (!(await inMeeting())) return cb({ shapes: [] });
+      cb({ shapes: await store.getShapes(me().code).catch(() => []) });
+    });
+
+    socket.on('wb:add', async (raw, cb) => {
+      const reply = typeof cb === 'function' ? cb : () => {};
+      const { code, pid, room, p } = await mine().catch(() => ({}));
+      if (!p || !room.board?.open || !allowed(room, pid, 'whiteboard')) return reply({ error: 'off' });
+      const shapes = cleanShapes(raw, pid);
+      if (!shapes.length) return reply({ ok: true });
+      if (!(await store.addShapes(code, shapes))) return reply({ error: 'full' });
+      io.to(R(code)).except(P(pid)).emit('m', env('wb:add', shapes));
+      reply({ ok: true });
+    });
+
+    socket.on('wb:del', async (ids) => {
+      const { code, pid, room, p } = await mine().catch(() => ({}));
+      if (!p || !room.board?.open || !allowed(room, pid, 'whiteboard') || !Array.isArray(ids)) return;
+      const list = ids.filter((id) => typeof id === 'string' && id.length <= 24).slice(0, 1000);
+      if (!list.length) return;
+      await store.delShapes(code, list);
+      io.to(R(code)).except(P(pid)).emit('m', env('wb:del', list));
+    });
+
+    socket.on('wb:clear', async () => {
+      const { code, pid, room, p } = await mine().catch(() => ({}));
+      if (!p || !room.board?.open || (room.hostId !== pid && room.board.by !== pid)) return;
+      await store.clearShapes(code);
+      io.to(R(code)).emit('m', env('wb:clear', { name: p.name, from: pid }));
+    });
+
+    // Strokes in progress and pointers: relayed, never stored, and fine to drop.
+    socket.on('wb:live', async (raw) => {
+      if (!(await inMeeting())) return;
+      const msg = cleanLive(raw);
+      if (!msg) return;
+      const { code, pid } = me();
+      io.to(R(code)).except(P(pid)).volatile.emit('m', env('wb:live', { ...msg, from: pid }));
+    });
+
+    /* ---- AI notes ----
+     * A Pro member turns them on. Each browser then transcribes its own
+     * speaker and sends finished sentences here; a summary is written from the
+     * whole transcript on request (see notes.js). */
+
+    socket.on('notes:set', async (on, cb) => {
+      const reply = typeof cb === 'function' ? cb : () => {};
+      const { code, pid } = me();
+      if (!pid) return reply({ error: 'gone' });
+      await withRoom(code, (room, fx) => {
+        const p = room?.participants[pid];
+        if (!p) return reply({ error: 'gone' });
+        if (!allowed(room, pid, 'notes')) return reply({ error: 'off' });
+        if (on && !isPro(p)) return reply({ error: 'pro' });
+        if (!!room.notes?.on !== !!on) {
+          room.notes = on ? { on: true, by: pid, name: p.name, since: Date.now() } : { on: false, name: p.name };
+          fx.push(['emit', R(code), 'notes', room.notes]);
+        }
+        reply({ ok: true });
+      }).catch(warn('notes'));
+    });
+
+    socket.on('notes:line', async (text) => {
+      const { code, pid, room, p } = await mine().catch(() => ({}));
+      const body = clean(text, 1000);
+      if (!p || !room.notes?.on || !body) return;
+      const line = { id: rid(9), from: pid, name: p.name, text: body, ts: Date.now() };
+      await store.addNote(code, line).catch(warn('notes'));
+      io.to(R(code)).emit('m', env('notes:line', line));
+    });
+
+    socket.on('notes:get', async (_, cb) => {
+      if (typeof cb !== 'function') return;
+      if (!(await inMeeting())) return cb({ lines: [], summary: null });
+      const { code } = me();
+      const [lines, summary] = await Promise.all([store.getNotes(code).catch(() => []), store.getSummary(code).catch(() => null)]);
+      cb({ lines, summary });
+    });
+
+    // Someone's browser just had a summary written (over HTTP): show it to everyone.
+    socket.on('notes:summary', async () => {
+      if (!(await inMeeting())) return;
+      const { code } = me();
+      const summary = await store.getSummary(code).catch(() => null);
+      if (summary) io.to(R(code)).emit('m', env('notes:summary', summary));
     });
 
     /* ---- host controls ---- */

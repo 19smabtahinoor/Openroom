@@ -4,7 +4,17 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/socket.js": { "maxDuration": 300 }
+    "api/socket.js": {
+      "maxDuration": 300
+    },
+    "api/notes.js": {
+      "maxDuration": 300
+    }
   },
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
+  "rewrites": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
 }

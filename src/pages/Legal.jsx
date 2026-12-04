@@ -83,7 +83,8 @@ export function Privacy() {
         <ul>
           <li>Your audio and video go directly between the people in a call (peer-to-peer). We don't record them or store them.</li>
           <li>We use your Google account only to show your name and photo in meetings and to make sure only signed-in people can join.</li>
-          <li>Chat messages are kept only while a meeting room is open, and are deleted automatically shortly after it closes.</li>
+          <li>Chat messages, whiteboard drawings and AI-notes transcripts are kept only while a meeting room is open, and are deleted automatically shortly after it closes.</li>
+          <li>If someone turns on AI notes, everyone in the call is told, and the transcript is sent to Google's Gemini AI to write the summary.</li>
           <li>We don't sell your data, show ads or track you across other websites.</li>
         </ul>
       ),
@@ -107,6 +108,22 @@ export function Privacy() {
             <strong>Chat messages.</strong> In-call messages pass through our server so everyone in the call and people
             who join later can see them. They are kept only in a short-lived meeting data store and are deleted
             automatically a few minutes after the last person leaves the meeting.
+          </p>
+          <p>
+            <strong>Whiteboard.</strong> What people draw or write on a meeting's whiteboard is stored with the meeting so
+            everyone, including people who join later, sees the same board. It's deleted with the meeting room.
+          </p>
+          <p>
+            <strong>AI notes.</strong> When a Pro member turns on AI notes, everyone in the call is told. While notes are
+            on, each participant's browser turns their own speech into text, and those sentences are stored with the
+            meeting, with the speaker's name, as a transcript that everyone in the call can read. When someone asks for a
+            summary, the transcript is sent to Google, whose Gemini model writes it. The transcript and summary are
+            deleted with the meeting room.
+          </p>
+          <p>
+            <strong>Openroom Pro.</strong> Pro is bought through SupportKori, which handles the payment; we don't receive
+            your card or mobile-wallet details. We use the email address you give with your payment to switch Pro on for
+            your Openroom account, and we store the date your Pro ends with your account at Clerk.
           </p>
           <p>
             <strong>Usage totals.</strong> We keep running totals of how many meetings have been held, how long they
@@ -139,9 +156,9 @@ export function Privacy() {
             comfortable sharing.
           </p>
           <p>
-            <strong>Live captions</strong> use your browser's built-in speech recognition. In some browsers, such as Chrome,
-            this sends your speech to the browser maker (for example Google) to be transcribed. Captions only run while
-            someone in the call has turned them on.
+            <strong>Live captions and AI notes</strong> use your browser's built-in speech recognition. In some browsers,
+            such as Chrome, this sends your speech to the browser maker (for example Google) to be transcribed. It only runs
+            while someone in the call has turned on captions or AI notes, and only while your microphone is on.
           </p>
         </>
       ),
@@ -180,6 +197,17 @@ export function Privacy() {
               .
             </li>
             <li>
+              <strong>Google</strong> also receives a meeting's transcript when someone asks for an AI summary, which its
+              Gemini model writes under the{' '}
+              <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
+                Gemini API terms
+              </a>
+              .
+            </li>
+            <li>
+              <strong>SupportKori</strong> processes payments for Openroom Pro.
+            </li>
+            <li>
               <strong>Vercel</strong> hosts the website and the server that relays signaling and chat, and{' '}
               <strong>Upstash</strong> provides the short-lived data store that holds meeting state while a meeting is
               running.
@@ -203,8 +231,9 @@ export function Privacy() {
       title: 'How long we keep it',
       body: (
         <p>
-          Meeting data and chat are kept only for as long as the meeting room is open, and are deleted automatically a
-          few minutes after the last person leaves. Your account stays
+          Meeting data, chat, whiteboard drawings, transcripts and summaries are kept only for as long as the meeting
+          room is open, and are deleted automatically a few minutes after the last person leaves. Download the notes or
+          the whiteboard if you want to keep them. Your account stays
           with Clerk until you delete it. You can delete your account from <em>Manage account</em> in the app, or ask us
           to delete it for you.
         </p>
@@ -277,6 +306,28 @@ export function Terms() {
       ),
     },
     {
+      id: 'pro',
+      title: 'Openroom Pro',
+      body: (
+        <>
+          <p>
+            Calls are free. Openroom Pro is a paid plan that adds the shared whiteboard and AI meeting notes. It costs
+            ৳249 for one month and is bought through SupportKori. Pro doesn't renew automatically: to keep it, buy
+            another month.
+          </p>
+          <p>
+            Pro is switched on for the Openroom account whose email address you give when you pay, once the payment is
+            confirmed. If it hasn't been switched on, or you used a different email address, contact us at{' '}
+            <Contact /> with your payment details.
+          </p>
+          <p>
+            AI notes are written by an AI model from automatic speech recognition, so they can contain mistakes or
+            leave things out. Check anything important before you rely on it.
+          </p>
+        </>
+      ),
+    },
+    {
       id: 'account',
       title: 'Your account',
       body: (
@@ -320,8 +371,8 @@ export function Terms() {
       body: (
         <p>
           You keep ownership of everything you say, show or share in a meeting. We don't claim any rights to it. Because
-          audio and video go directly between participants, we don't see or store it. Chat messages are relayed and kept
-          only until the meeting room closes.
+          audio and video go directly between participants, we don't see or store it. Chat messages, whiteboard drawings
+          and AI-notes transcripts are kept only until the meeting room closes.
         </p>
       ),
     },
@@ -330,7 +381,8 @@ export function Terms() {
       title: 'Third-party services',
       body: (
         <p>
-          Sign-in is provided by Clerk and Google, and their own terms apply to those services. We aren't responsible for
+          Sign-in is provided by Clerk and Google, payments for Pro by SupportKori, and AI summaries by Google Gemini. Their
+          own terms apply to those services. We aren't responsible for
           third-party services or websites linked from Openroom.
         </p>
       ),

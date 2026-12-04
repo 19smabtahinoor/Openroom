@@ -88,5 +88,6 @@ export function health() {
     guestAccess: true,
     turnConfigured: turnConfigured(),
     store: redisUrl() ? 'redis' : 'memory',
+    aiNotes: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
   };
 }

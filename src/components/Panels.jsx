@@ -305,7 +305,7 @@ export function HostPanel({ settings, onChange, onClose, onEnd }) {
         <strong>{title}</strong>
         {sub && <small>{sub}</small>}
       </div>
-      <Switch checked={settings[key]} onChange={(v) => onChange({ [key]: v })} label={title} />
+      <Switch checked={settings[key] !== false} onChange={(v) => onChange({ [key]: v })} label={title} />
     </div>
   );
   return (
@@ -320,6 +320,8 @@ export function HostPanel({ settings, onChange, onClose, onEnd }) {
         {row('reactions', 'Send reactions')}
         {row('mic', 'Turn on their microphone')}
         {row('video', 'Turn on their video')}
+        {row('whiteboard', 'Draw on the whiteboard', 'A Pro member opens it; this lets everyone draw')}
+        {row('notes', 'Turn AI notes on or off', 'Starting notes needs a Pro member')}
         <hr />
         <button className="btn-danger" onClick={onEnd}>
           End meeting for everyone

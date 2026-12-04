@@ -19,6 +19,7 @@ for (const f of ['.env.local', '.env']) {
 const { attachSignaling } = await import('./core.js');
 const { health, iceServers } = await import('./config.js');
 const { readStats } = await import('./store.js');
+const { summarize } = await import('./notes.js');
 
 const PORT = Number(process.env.PORT) || 3001;
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -34,6 +35,11 @@ app.get('/api/stats', async (_req, res) => {
   const stats = await readStats();
   if (!stats) return res.status(503).json({ error: 'unavailable' });
   res.set('Cache-Control', 'public, max-age=20').json(stats);
+});
+
+app.post('/api/notes', express.json({ limit: '10kb' }), async (req, res) => {
+  const [status, body] = await summarize(req.body || {});
+  res.status(status).set('Cache-Control', 'no-store').json(body);
 });
 
 if (fs.existsSync(DIST)) {

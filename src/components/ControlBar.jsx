@@ -17,10 +17,12 @@ import {
   MonitorUp,
   MonitorX,
   PhoneOff,
+  PenLine,
   PictureInPicture2,
   Settings,
   Shield,
   SmilePlus,
+  Sparkles,
   Users,
   Video,
   VideoOff,
@@ -82,6 +84,11 @@ export default function ControlBar(c) {
             <i aria-hidden="true" /> Recording
           </span>
         ) : null}
+        {c.notesOn && (
+          <button className="cb-notes" onClick={() => c.onPanel('notes')} title="AI notes are on: what people say is transcribed">
+            <Sparkles size={14} /> AI notes on
+          </button>
+        )}
       </div>
 
       <div className="cb-center">
@@ -143,6 +150,10 @@ export default function ControlBar(c) {
           {c.presenting || c.sharingAudio ? <MonitorX size={22} /> : <MonitorUp size={22} />}
         </Btn>
 
+        <Btn active={c.boardOpen} onClick={c.onBoard} label={c.boardOpen ? 'Back to videos' : 'Whiteboard'} className="hide-sm">
+          <PenLine size={22} />
+        </Btn>
+
         <Btn active={c.hand} onClick={c.onToggleHand} label={c.hand ? 'Lower hand (Ctrl + Alt + H)' : 'Raise hand (Ctrl + Alt + H)'}>
           <Hand size={22} />
         </Btn>
@@ -181,6 +192,12 @@ export default function ControlBar(c) {
                 </MenuItem>
               </>
             )}
+            <MenuItem icon={PenLine} onClick={() => (close(), c.onBoard())} hint={c.selfPro ? undefined : 'Opening it needs Pro'}>
+              {c.boardOpen ? 'Back to videos' : 'Whiteboard'}
+            </MenuItem>
+            <MenuItem icon={Sparkles} onClick={() => (close(), c.onPanel('notes'))}>
+              AI notes
+            </MenuItem>
             <MenuItem icon={PictureInPicture2} disabled={!c.pipSupported} onClick={() => (close(), c.onPip())}>
               {!c.pipSupported ? 'Mini window needs Chrome or Edge' : c.pipOpen ? 'Close mini window' : 'Open mini window'}
             </MenuItem>
@@ -231,6 +248,9 @@ export default function ControlBar(c) {
         </Btn>
         <Btn className="flat" active={c.panel === 'chat'} onClick={() => c.onPanel('chat')} label="Chat with everyone (Ctrl + Alt + C)" badge={c.unread || null}>
           <MessageSquareText size={22} />
+        </Btn>
+        <Btn className={`flat ${c.notesOn ? 'notes-on' : ''}`} active={c.panel === 'notes'} onClick={() => c.onPanel('notes')} label="AI notes (Ctrl + Alt + N)">
+          <Sparkles size={22} />
         </Btn>
         {c.isHost && (
           <Btn className="flat" active={c.panel === 'host'} onClick={() => c.onPanel('host')} label="Host controls">

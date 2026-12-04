@@ -113,7 +113,7 @@ export function Tile({ p, pinned, onPin, canPin, className = '', style, isHost }
   );
 }
 
-export function Stage({ tiles, pinnedId, onPin, layout, activeSpeaker, hostId, children }) {
+export function Stage({ tiles, pinnedId, onPin, layout, activeSpeaker, hostId, feature, children }) {
   const ref = useRef(null);
   const size = useSize(ref);
   const self = tiles.find((t) => t.isSelf);
@@ -132,7 +132,18 @@ export function Stage({ tiles, pinnedId, onPin, layout, activeSpeaker, hostId, c
   );
 
   let body;
-  if (featuredId && tiles.length > 1) {
+  if (feature) {
+    // Something shared (the whiteboard) takes the main area; people move to the side.
+    body =
+      layout === 'spotlight' ? (
+        <div className="stage-main only">{feature}</div>
+      ) : (
+        <div className="stage-split">
+          <div className="stage-main">{feature}</div>
+          <div className="stage-side">{tiles.map((p) => tile(p, { className: 'side' }))}</div>
+        </div>
+      );
+  } else if (featuredId && tiles.length > 1) {
     const main = tiles.find((t) => t.id === featuredId);
     const rest = tiles.filter((t) => t.id !== featuredId);
     body =

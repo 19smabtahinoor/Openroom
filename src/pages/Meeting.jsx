@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Circle, Disc, WifiOff } from 'lucide-react';
+import { Circle, Disc, PenLine, Sparkles, WifiOff } from 'lucide-react';
 import { Mesh } from '../lib/mesh';
 import { chime, copyText, getClientId, meetingLink } from '../lib/utils';
 import { captionsSupported, useSpeechCaptions, useTrackLevel, useWakeLock } from '../hooks/misc';
@@ -10,6 +10,10 @@ import { ChatPanel, HostPanel, InfoPanel, PeoplePanel } from '../components/Pane
 import { SettingsDialog } from '../components/Devices';
 import { MiniWindow, miniWindowSupported, openMiniWindow } from '../components/MiniWindow';
 import { canPickFile, recordingSupported, startRecording } from '../lib/recorder';
+import Whiteboard from '../components/Whiteboard';
+import NotesPanel from '../components/NotesPanel';
+import { ProDialog } from '../components/Pro';
+import { SIGNAL_URL } from '../lib/config';
 
 const toMap = (list) => Object.fromEntries(list.map((p) => [p.id, p]));
 const REMOTE_SPEAKING = 0.02;
@@ -55,6 +59,15 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   const [rec, setRec] = useState(null); // active recording
   const [recOpen, setRecOpen] = useState(false);
   const [saveToFile, setSaveToFile] = useState(true);
+  const [selfPro, setSelfPro] = useState(!!join.self.pro);
+  const [board, setBoard] = useState(join.board || { open: false });
+  const [boardHidden, setBoardHidden] = useState(false);
+  const [notes, setNotes] = useState(join.notes || { on: false });
+  const [noteLines, setNoteLines] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [writing, setWriting] = useState(false);
+  const [notesError, setNotesError] = useState('');
+  const [proReason, setProReason] = useState(null); // shows the Pro dialog
   const { toasts, push, dismiss } = useToasts();
   const meshRef = useRef(null);
   const warnedPeers = useRef(new Set());
@@ -73,7 +86,7 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
 
   // Always-current values for socket handlers registered once.
   const latest = useRef({});
-  latest.current = { panel, peers, selfId, hostId, media, settings, screenTrack, screenAudioTrack, waiting, myState, onLeave, name, avatar, getToken, streams };
+  latest.current = { panel, peers, selfId, hostId, media, settings, screenTrack, screenAudioTrack, waiting, myState, onLeave, name, avatar, getToken, streams, board, notes };
 
   useWakeLock(true);
 
@@ -93,6 +106,9 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
       const mesh = meshRef.current;
       mesh.reset();
       setSelfId(data.self.id);
+      setSelfPro(!!data.self.pro);
+      setBoard(data.board || { open: false });
+      setNotes(data.notes || { on: false });
       setPeers(toMap(data.peers));
       setHostId(data.hostId);
       setSettings(data.settings);
@@ -237,6 +253,42 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
         setTimeout(() => setReactions((l) => l.filter((x) => x.id !== r.id)), 4000);
       },
       caption: (c) => setCaptions((m) => ({ ...m, [c.from]: { text: c.text, ts: Date.now() } })),
+      board: (b) => {
+        const was = L().board;
+        setBoard(b);
+        if (b.open && !was.open) {
+          setBoardHidden(false);
+          if (b.by !== L().selfId) push({ icon: <PenLine size={18} />, text: `${b.name} opened the whiteboard`, timeout: 4000 });
+        } else if (!b.open && was.open && b.name && b.name !== L().name) {
+          push({ text: `${b.name} closed the whiteboard`, timeout: 3000 });
+        }
+      },
+      'wb:clear': ({ name: who, from }) => {
+        if (from !== L().selfId) push({ text: `${who} cleared the whiteboard`, timeout: 3000 });
+      },
+      notes: (n) => {
+        const was = L().notes;
+        setNotes(n);
+        if (n.on && !was.on) {
+          push({
+            icon: <Sparkles size={18} />,
+            title: n.by === L().selfId ? 'AI notes are on' : `${n.name} turned on AI notes`,
+            text: 'What everyone says is now transcribed, and can be summarized by AI.',
+            timeout: 9000,
+            actions: L().panel === 'notes' ? [] : [{ label: 'Open', onClick: () => setPanel('notes') }],
+          });
+        } else if (!n.on && was.on) {
+          push({ text: `${n.name === L().name ? 'You' : n.name} turned off AI notes`, timeout: 4000 });
+        }
+      },
+      'notes:line': (line) => setNoteLines((l) => (l.some((x) => x.id === line.id) ? l : [...l, line].slice(-4000))),
+      'notes:summary': (s) => {
+        setSummary(s);
+        setWriting(false);
+        if (L().panel !== 'notes') {
+          push({ icon: <Sparkles size={18} />, text: 'The meeting notes are ready', timeout: 8000, actions: [{ label: 'Open', onClick: () => setPanel('notes') }] });
+        }
+      },
       'lobby:update': (list) => {
         const known = new Set(L().waiting.map((w) => w.id));
         const fresh = list.filter((w) => !known.has(w.id));
@@ -275,6 +327,9 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
         setPeers(fresh);
         setHostId(res.hostId);
         setSettings(res.settings);
+        setSelfPro(!!res.self.pro);
+        setBoard(res.board || { open: false });
+        setNotes(res.notes || { on: false });
         setWaiting(res.waiting || []);
         if (res.messages?.length) {
           setMessages((l) => {
@@ -342,10 +397,16 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
 
   /* ------------------------------------------------------------- captions */
 
+  // One speech recognizer serves both live captions and the AI-notes transcript.
   const anyoneWantsCc = ccOn || Object.values(peers).some((p) => p.cc);
-  useSpeechCaptions(media.micOn && anyoneWantsCc && captionsSupported(), (text, final) => {
-    socket.emit('caption', { text, final });
-    setCaptions((m) => ({ ...m, [latest.current.selfId]: { text, ts: Date.now() } }));
+  const ccRef = useRef(anyoneWantsCc);
+  ccRef.current = anyoneWantsCc;
+  useSpeechCaptions(media.micOn && (anyoneWantsCc || notes.on) && captionsSupported(), (text, final) => {
+    if (ccRef.current) {
+      socket.emit('caption', { text, final });
+      setCaptions((m) => ({ ...m, [latest.current.selfId]: { text, ts: Date.now() } }));
+    }
+    if (final && latest.current.notes.on) socket.emit('notes:line', text);
   });
   useEffect(() => {
     const t = setInterval(() => {
@@ -365,6 +426,65 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   const canShare = isHost || settings.screenshare;
   const canChat = isHost || settings.chat;
   const canReact = isHost || settings.reactions;
+  const canBoard = isHost || settings.whiteboard !== false;
+  const canNotes = isHost || settings.notes !== false;
+
+  /* ---------------------------------------------- whiteboard and notes */
+
+  const showPro = useCallback((reason) => setProReason(reason), []);
+
+  const openBoard = useCallback(() => {
+    if (latest.current.board.open) return setBoardHidden(false);
+    socket.emit('wb:open', null, (res) => {
+      if (res?.error === 'pro') showPro('Opening the whiteboard is part of Openroom Pro.');
+      else if (res?.error === 'off') push('The host turned off the whiteboard');
+      else if (res?.ok) setBoardHidden(false);
+    });
+  }, [socket, push, showPro]);
+
+  const setNotesOn = useCallback(
+    (on) =>
+      socket.emit('notes:set', on, (res) => {
+        if (res?.error === 'pro') showPro('Turning on AI notes is part of Openroom Pro.');
+        else if (res?.error === 'off') push('The host turned off AI notes');
+      }),
+    [socket, push, showPro],
+  );
+
+  const loadNotes = useCallback(() => {
+    socket.emit('notes:get', null, (res) => {
+      if (!res) return;
+      setNoteLines(res.lines || []);
+      if (res.summary) setSummary(res.summary);
+    });
+  }, [socket]);
+
+  const writeSummary = useCallback(async () => {
+    const s = socket.session;
+    if (!s) return;
+    setWriting(true);
+    setNotesError('');
+    try {
+      const r = await fetch(`${SIGNAL_URL}/api/notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: s.code, pid: s.pid, key: s.key }),
+      });
+      const body = await r.json().catch(() => ({}));
+      if (r.ok) {
+        setSummary(body);
+        socket.emit('notes:summary'); // everyone else gets it too
+      } else if (r.status === 402) {
+        showPro('Writing a summary with AI is part of Openroom Pro.');
+      } else {
+        setNotesError(body.error || "Couldn't write the summary. Please try again.");
+      }
+    } catch {
+      setNotesError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setWriting(false);
+    }
+  }, [socket, showPro]);
 
   const toggleMic = useCallback(() => {
     const { media: m } = latest.current;
@@ -578,6 +698,9 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
       } else if ((e.ctrlKey || e.metaKey) && e.altKey && k === 'c') {
         e.preventDefault();
         openPanel('chat');
+      } else if ((e.ctrlKey || e.metaKey) && e.altKey && k === 'n') {
+        e.preventDefault();
+        openPanel('notes');
       } else if ((e.ctrlKey || e.metaKey) && e.altKey && k === 'p') {
         e.preventDefault();
         openPanel('people');
@@ -627,6 +750,11 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
       return { ...p, stream: streams[p.id], conn: conn[p.id] || 'new', level: lv, speaking: p.audio && lv > REMOTE_SPEAKING };
     });
   const tiles = [selfTile, ...remoteTiles];
+  const names = useMemo(() => {
+    const m = Object.fromEntries(Object.values(peers).map((p) => [p.id, p.name]));
+    m[selfId] = name;
+    return m;
+  }, [peers, selfId, name]);
 
   const captionLines = ccOn
     ? Object.entries(captions)
@@ -651,7 +779,28 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
           layout={layout}
           activeSpeaker={activeSpeaker}
           hostId={hostId}
+          feature={
+            board.open && !boardHidden ? (
+              <Whiteboard
+                socket={socket}
+                code={code}
+                selfId={selfId}
+                names={names}
+                openedBy={board.by}
+                canDraw={canBoard}
+                canClose={isHost || board.by === selfId}
+                onHide={() => setBoardHidden(true)}
+                onClose={() => socket.emit('wb:close')}
+                push={push}
+              />
+            ) : null
+          }
         >
+          {board.open && boardHidden && (
+            <button className="stage-pill" onClick={() => setBoardHidden(false)}>
+              <PenLine size={16} /> The whiteboard is open <span>Show</span>
+            </button>
+          )}
           {captionLines.length > 0 && (
             <div className="captions">
               {captionLines.map((l) => (
@@ -701,6 +850,26 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
             onCopy={copyLink}
             onPin={togglePin}
             host={host}
+          />
+        )}
+        {panel === 'notes' && (
+          <NotesPanel
+            code={code}
+            notes={notes}
+            lines={noteLines}
+            summary={summary}
+            selfId={selfId}
+            selfPro={selfPro}
+            canToggle={canNotes}
+            supported={captionsSupported()}
+            micOn={media.micOn}
+            writing={writing}
+            error={notesError}
+            onToggle={setNotesOn}
+            onWrite={writeSummary}
+            onLoad={loadNotes}
+            onClose={() => setPanel(null)}
+            onPro={showPro}
           />
         )}
         {panel === 'info' && <InfoPanel code={code} createdAt={createdAt} onClose={() => setPanel(null)} onCopy={copyLink} />}
@@ -756,6 +925,10 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
         peopleCount={tiles.length}
         unread={unread}
         isHost={isHost}
+        boardOpen={board.open && !boardHidden}
+        onBoard={() => (board.open && !boardHidden ? setBoardHidden(true) : openBoard())}
+        notesOn={notes.on}
+        selfPro={selfPro}
       />
 
       {Object.values(blockedAudio).some(Boolean) && (
@@ -787,6 +960,8 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
         </div>
       </Dialog>
 
+      <ProDialog open={!!proReason} onClose={() => setProReason(null)} reason={proReason} />
+
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} media={media} dark />
 
       <Dialog open={recOpen} onClose={() => setRecOpen(false)} title="Record this meeting" dark>
@@ -814,8 +989,11 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
             </div>
           )}
           <p className="rec-tip">
-            <Disc size={16} /> Next, choose <strong>This tab</strong> to record the meeting as you see it, or pick another
-            tab, window or screen.
+            <Disc size={16} />
+            <span>
+              Next, choose <strong>This tab</strong> to record the meeting as you see it, or pick another tab, window or
+              screen.
+            </span>
           </p>
           <div className="dialog-actions">
             <button className="btn-text" onClick={() => setRecOpen(false)}>

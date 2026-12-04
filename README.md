@@ -27,9 +27,14 @@ Audio and video go straight between participants over WebRTC. The server only in
 - If the AI filter fails, or the browser hasn't allowed audio processing yet, your plain mic is sent instead, so you're never silent
 - A warning when your mic picks up no sound at all, the usual sign of a muted mic or the wrong input device
 
+**Openroom Pro** (৳249 a month)
+- A shared whiteboard: pen, highlighter, lines, arrows, shapes, text and an eraser, with undo and redo. Everyone sees strokes as they're drawn, people who join later see the whole board, and it downloads as a PNG
+- AI meeting notes: once turned on (everyone is told), each browser transcribes its own speaker, and Google Gemini turns the transcript into a summary with key points, decisions, action items and open questions. Copy it or download it as Markdown
+- One Pro member in a meeting is enough: they open the board or turn on notes, and everyone in the call can use them
+
 **Host controls**
 - Turn quick access on or off (people knock, and the host admits or denies them)
-- Choose whether everyone can share their screen, chat, react, unmute and turn on video
+- Choose whether everyone can share their screen, chat, react, unmute, turn on video, draw on the whiteboard and turn AI notes on or off
 - Mute or remove someone, make someone else host, lower all hands, end the meeting for everyone
 
 **Built for long calls**
@@ -45,6 +50,9 @@ Audio and video go straight between participants over WebRTC. The server only in
 | `Ctrl+Alt+H` | Raise or lower your hand |
 | `Ctrl+Alt+C` | Chat |
 | `Ctrl+Alt+P` | People |
+| `Ctrl+Alt+N` | AI notes |
+| `P` `H` `L` `A` `R` `O` `T` `E` | Whiteboard tools: pen, highlighter, line, arrow, rectangle, ellipse, text, eraser |
+| `Ctrl+Z`, `Ctrl+Shift+Z` | Undo and redo on the whiteboard |
 | Hold `Space` | Talk while muted |
 
 ## Quick start
@@ -105,10 +113,23 @@ Copy [.env.example](.env.example) to `.env.local` for local development; it is g
 | `VITE_CLERK_PUBLISHABLE_KEY` | build | Clerk browser key (`pk_test_…` or `pk_live_…`). Built into the page, so set it before building |
 | `CLERK_SECRET_KEY` | server | Clerk secret key (`sk_…`). Never put it in client code |
 | `VITE_SIGNAL_URL` | build | Only if the site and the meeting server are hosted separately: the meeting server's HTTPS address |
+| `GEMINI_API_KEY` | server | AI meeting summaries, from [Google AI Studio](https://aistudio.google.com/apikey). Without it, notes still record the transcript but can't summarize it |
+| `GEMINI_MODEL` | server | Gemini model for summaries. Defaults to `gemini-3.5-flash` |
+| `PRO_FOR_EVERYONE` | server | Self-hosting: set to `true` to give every participant Pro |
 | `PORT` | server | Port for `npm start`. Defaults to 3001 |
 | `ROTATE_MS` | server | Self-hosting only: hand each connection over to a fresh one after this many milliseconds. Off by default; Vercel uses 240000 |
 
 Server-side secrets are never sent to the browser. TURN credentials are requested by the server and handed out short-lived.
+
+## Openroom Pro
+
+Pro is sold through [SupportKori](https://www.supportkori.com/smabtahinoor/extras/openroom-1-month-pro-oudp), outside the app, so you switch it on by hand after each payment:
+
+1. Find the buyer's account in the Clerk dashboard (Users, search by the email they gave with the payment).
+2. Under **Metadata → Public**, set `{ "proUntil": "2027-01-31" }`: Pro through that date. Use `{ "pro": true }` for an account that never expires.
+3. The buyer rejoins their meeting. The server reads the date when someone joins, so it can't be changed from the browser.
+
+Pro unlocks opening the whiteboard, turning on AI notes, and writing summaries. Each summary is one Gemini API call. An hour of conversation is roughly 10,000–15,000 words (about 20,000 tokens); see [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) for what that costs on your model. On Gemini's free tier, Google may use prompts to improve its products, so turn on billing for the key before launch: meeting transcripts are private conversations.
 
 ## Calls across networks
 
@@ -180,7 +201,7 @@ Then open `https://<your-computer's-ip>:5173` on the other device and accept the
 
 - A full mesh sends your video to every other person, so it works best up to about 6–8 people with cameras on. Larger meetings would need a media server (an SFU such as LiveKit or mediasoup).
 - Chat is kept only while the meeting runs, and is deleted a few minutes after the last person leaves.
-- Live captions use the browser's speech recognition, which only Chrome and Edge provide.
+- Live captions and the AI-notes transcript use the browser's speech recognition, which only Chrome and Edge provide. People on other browsers can read the notes, but their own speech isn't transcribed.
 
 ## Project layout
 
@@ -190,14 +211,18 @@ api/                      Vercel Functions
   ice.js                    STUN / TURN servers for the browser
   health.js                 setup check
   stats.js                  usage totals for the home page
+  notes.js                  AI meeting summaries
 server/
-  core.js                   rooms, signaling, chat, host controls, usage totals
+  core.js                   rooms, signaling, chat, host controls, whiteboard, notes, usage totals
+  board.js                  whiteboard shape checks
+  notes.js                  writes the summary with Gemini
+  pro.js                    who has Openroom Pro
   store.js                  room state, in memory or in Redis
   config.js                 settings and TURN credentials
   index.js                  local and self-hosted server (npm start)
 src/
   pages/                    Home, Room (join flow), Lobby, Meeting, Legal, StatusScreen
-  components/               Stage (video layouts), ControlBar, Panels, Devices, MiniWindow, UI parts
+  components/               Stage (video layouts), ControlBar, Panels, Whiteboard, NotesPanel, Pro, Devices, MiniWindow, UI parts
   hooks/                    camera and mic, audio levels, captions, wake lock
   lib/
     signal.js               connection to the meeting server: reconnects, resume, handover

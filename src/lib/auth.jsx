@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { proUntil } from './pro';
 import { AuthenticateWithRedirectCallback, ClerkFailed, ClerkProvider, useClerk, useUser } from '@clerk/react';
 
 /*
@@ -53,6 +54,7 @@ function ClerkBridge({ children }) {
             name: user.fullName || user.firstName || user.username || user.primaryEmailAddress?.emailAddress?.split('@')[0] || 'User',
             email: user.primaryEmailAddress?.emailAddress || '',
             imageUrl: user.hasImage ? user.imageUrl : '',
+            proUntil: proUntil(user.publicMetadata),
           }
         : null,
       signIn: () => clerk.openSignIn({ forceRedirectUrl: window.location.href }),
