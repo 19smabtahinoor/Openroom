@@ -9,16 +9,51 @@
  * update(code, fn) runs fn(room) with the room locked. fn returns
  * [save, result]: save is undefined (no change), null (delete the room) or
  * { room, ttl } (write it, expiring after ttl seconds).
+ *
+ * Usage totals (no names or meeting codes, just sums) are kept for the home
+ * page: addStats() adds to them, setLive() tracks meetings in progress and
+ * getStats() reads both.
  */
 import crypto from 'node:crypto';
 import { redisUrl } from './config.js';
 
 const MAX_MESSAGES = 500;
 const SEEN_TTL = 48 * 3600;
+const LIVE_STALE_MS = 2 * 60_000; // no heartbeat from a meeting for this long: it's over
+const STAT_FIELDS = ['meetings', 'meetingMs', 'personMs'];
 
+/** Sums the in-progress meetings, ignoring any that stopped sending heartbeats. */
+function liveTotals(live, liveAt, now) {
+  const out = { meetingsNow: 0, peopleNow: 0, liveMeetingMs: 0, livePersonMs: 0, stale: [] };
+  for (const [code, v] of Object.entries(live)) {
+    const { people, since, joined } = typeof v === 'string' ? JSON.parse(v) : v;
+    if (now - Number(liveAt[code] || 0) > LIVE_STALE_MS || !people || !since) {
+      out.stale.push(code);
+      continue;
+    }
+    out.meetingsNow += 1;
+    out.peopleNow += people;
+    out.liveMeetingMs += Math.max(0, now - since);
+    out.livePersonMs += Math.max(0, people * now - (joined || since * people));
+  }
+  return out;
+}
+
+let shared = null;
+/** One store per process, so the meeting server and the stats endpoint share it. */
 export function createStore() {
   const url = redisUrl();
-  return url ? redisStore(url) : memoryStore();
+  return (shared ||= url ? redisStore(url) : memoryStore());
+}
+
+/** Usage totals for the home page, or null when the store can't be reached. */
+export async function readStats() {
+  try {
+    return await createStore().getStats();
+  } catch (e) {
+    console.warn('[stats]', e?.message || e);
+    return null;
+  }
 }
 
 /* ----------------------------------------------------------------- memory */
@@ -28,6 +63,9 @@ function memoryStore() {
   const seen = new Map(); // code -> Map(pid -> ts)
   const msgs = new Map(); // code -> []
   const chains = new Map();
+  const stats = { meetings: 0, meetingMs: 0, personMs: 0, longestMs: 0 };
+  const liveRooms = {}; // code -> { people, since, joined }
+  const liveAt = {}; // code -> last heartbeat
 
   const drop = (code) => {
     rooms.delete(code);
@@ -64,6 +102,7 @@ function memoryStore() {
     async touch(code, pid, ts = Date.now()) {
       if (!seen.has(code)) seen.set(code, new Map());
       seen.get(code).set(pid, ts);
+      if (liveRooms[code]) liveAt[code] = Date.now();
     },
     async unseen(code, pid) {
       seen.get(code)?.delete(pid);
@@ -81,12 +120,36 @@ function memoryStore() {
     async getMessages(code, n = 200) {
       return (msgs.get(code) || []).slice(-n);
     },
+    async addStats(add) {
+      for (const f of STAT_FIELDS) stats[f] += Math.round(add[f] || 0);
+      if (add.longestMs > stats.longestMs) stats.longestMs = Math.round(add.longestMs);
+    },
+    async setLive(code, info) {
+      if (info?.people) {
+        liveRooms[code] = info;
+        liveAt[code] = Date.now();
+      } else {
+        delete liveRooms[code];
+        delete liveAt[code];
+      }
+    },
+    async liveCodes() {
+      return Object.keys(liveRooms);
+    },
+    async getStats(now = Date.now()) {
+      const t = liveTotals(liveRooms, liveAt, now);
+      for (const c of t.stale) delete liveRooms[c];
+      delete t.stale;
+      return { ...stats, ...t, at: now };
+    },
   };
 }
 
 /* ------------------------------------------------------------------ redis */
 
 const RELEASE = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+const MAX_FIELD =
+  "local c = tonumber(redis.call('hget', KEYS[1], ARGV[1]) or '0') if tonumber(ARGV[2]) > c then redis.call('hset', KEYS[1], ARGV[1], ARGV[2]) end return 1";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function redisStore(url) {
@@ -104,6 +167,9 @@ function redisStore(url) {
     lock: (c) => `or:lock:${c}`,
     seen: (c) => `or:seen:${c}`,
     msgs: (c) => `or:msgs:${c}`,
+    stats: 'or:stats',
+    live: 'or:live',
+    liveAt: 'or:live-at',
   };
 
   async function lock(r, code) {
@@ -145,7 +211,12 @@ function redisStore(url) {
     },
     async touch(code, pid, ts = Date.now()) {
       const r = await redis();
-      await r.multi().hset(K.seen(code), pid, ts).expire(K.seen(code), SEEN_TTL).exec();
+      await r
+        .multi()
+        .hset(K.seen(code), pid, ts)
+        .expire(K.seen(code), SEEN_TTL)
+        .hset(K.liveAt, code, Date.now())
+        .exec();
     },
     async unseen(code, pid) {
       const r = await redis();
@@ -168,6 +239,33 @@ function redisStore(url) {
     async getMessages(code, n = 200) {
       const r = await redis();
       return (await r.lrange(K.msgs(code), -n, -1)).map((s) => JSON.parse(s));
+    },
+    async addStats(add) {
+      const r = await redis();
+      const m = r.multi();
+      for (const f of STAT_FIELDS) if (add[f]) m.hincrby(K.stats, f, Math.round(add[f]));
+      await m.exec();
+      if (add.longestMs) await r.eval(MAX_FIELD, 1, K.stats, 'longestMs', Math.round(add.longestMs));
+    },
+    async setLive(code, info) {
+      const r = await redis();
+      if (info?.people) await r.multi().hset(K.live, code, JSON.stringify(info)).hset(K.liveAt, code, Date.now()).exec();
+      else await r.multi().hdel(K.live, code).hdel(K.liveAt, code).exec();
+    },
+    async liveCodes() {
+      const r = await redis();
+      return r.hkeys(K.live);
+    },
+    async getStats(now = Date.now()) {
+      const r = await redis();
+      const [[, totals], [, live], [, liveAt]] = await r.multi().hgetall(K.stats).hgetall(K.live).hgetall(K.liveAt).exec();
+      const t = liveTotals(live || {}, liveAt || {}, now);
+      // Heartbeats from rooms that aren't live (someone waiting to be let in, say).
+      for (const [code, at] of Object.entries(liveAt || {})) if (!live?.[code] && now - Number(at) > LIVE_STALE_MS) t.stale.push(code);
+      if (t.stale.length) await r.multi().hdel(K.live, ...t.stale).hdel(K.liveAt, ...t.stale).exec().catch(() => {});
+      delete t.stale;
+      const n = (k) => Number(totals?.[k] || 0);
+      return { meetings: n('meetings'), meetingMs: n('meetingMs'), personMs: n('personMs'), longestMs: n('longestMs'), ...t, at: now };
     },
   };
 }

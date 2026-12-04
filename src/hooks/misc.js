@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 let sharedCtx = null;
+const isAsleep = () => sharedCtx && sharedCtx.state !== 'running' && sharedCtx.state !== 'closed';
+
 export function audioCtx() {
   if (!sharedCtx) {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -10,11 +12,16 @@ export function audioCtx() {
     } catch {
       sharedCtx = new AC();
     }
-    // Browsers start audio contexts suspended until the user interacts.
-    const wake = () => sharedCtx.state === 'suspended' && sharedCtx.resume().catch(() => {});
-    ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, wake, { capture: true }));
+    // Browsers start audio contexts suspended until the user interacts, and
+    // phones suspend them again after a call or alarm ("interrupted"). Touch
+    // screens only count touchend / pointerup / click as interaction.
+    const wake = () => isAsleep() && sharedCtx.resume().catch(() => {});
+    ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach((ev) =>
+      document.addEventListener(ev, wake, { capture: true, passive: true }),
+    );
+    document.addEventListener('visibilitychange', wake);
   }
-  if (sharedCtx.state === 'suspended') sharedCtx.resume().catch(() => {});
+  if (isAsleep()) sharedCtx.resume().catch(() => {});
   return sharedCtx;
 }
 

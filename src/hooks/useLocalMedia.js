@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readJSON, writeJSON } from '../lib/utils';
 import { createNoiseProcessor } from '../lib/noise';
+import { audioCtx } from './misc';
 
 const PREFS = 'openroom.prefs';
 const savePref = (patch) => writeJSON(PREFS, { ...readJSON(PREFS, {}), ...patch });
@@ -67,6 +68,8 @@ export function useLocalMedia() {
   const [micOn, setMicOnState] = useState(prefs.micOn ?? true);
   const [camOn, setCamOnState] = useState(prefs.camOn ?? true);
   const [audioTrack, setAudioTrack] = useState(null);
+  const [rawAudio, setRawAudio] = useState(null); // the microphone itself, before any processing
+  const [micSilent, setMicSilent] = useState(false);
   const [videoTrack, setVideoTrack] = useState(null);
   const [camLoading, setCamLoading] = useState(false);
   const [devices, setDevices] = useState({ audioinput: [], videoinput: [], audiooutput: [] });
@@ -101,26 +104,52 @@ export function useLocalMedia() {
         let t = raw;
         let stop = () => raw.stop();
         if ('contentHint' in raw) raw.contentHint = 'speech';
+        const standard = () => raw.applyConstraints?.(audioConstraints({ ...r.audioOpts, noise: 'standard' })).catch(() => {});
+        let processed = null;
         if (r.audioOpts.noise === 'strong') {
           try {
-            ({ track: t, stop } = await createNoiseProcessor(raw));
+            ({ track: processed, stop } = await createNoiseProcessor(raw));
+            t = processed;
           } catch (e) {
             // No AI model here: fall back to the browser's own suppression.
             console.warn('[noise] AI noise removal unavailable, using standard suppression', e);
-            raw.applyConstraints?.(audioConstraints({ ...r.audioOpts, noise: 'standard' })).catch(() => {});
+            standard();
           }
         }
         if (tok !== r.aTok) {
           stop();
           return r.a;
         }
+        // The AI runs in the page's audio engine, which the browser keeps
+        // paused until you tap or click. Until then, send the plain mic (with
+        // the browser's suppression) so you're never silent.
+        const ctx = processed && audioCtx();
+        if (ctx && ctx.state !== 'running') {
+          t = raw;
+          standard();
+          const swap = () => {
+            if (r.aRaw !== raw || r.a !== raw) return ctx.removeEventListener('statechange', swap);
+            if (ctx.state !== 'running') return;
+            ctx.removeEventListener('statechange', swap);
+            raw.applyConstraints?.(audioConstraints(r.audioOpts)).catch(() => {});
+            processed.enabled = r.micOn;
+            raw.enabled = true; // feeds the AI; muting now happens on the cleaned track
+            r.a = processed;
+            setAudioTrack(processed);
+          };
+          ctx.addEventListener('statechange', swap);
+        }
         t.enabled = r.micOn;
+        r.aRaw = raw;
+        setRawAudio(raw);
         raw.onended = () => {
-          if (r.a !== t) return;
+          if (r.aRaw !== raw) return;
           r.aStop?.();
           r.a = null;
+          r.aRaw = null;
           r.aStop = null;
           setAudioTrack(null);
+          setRawAudio(null);
           r.micOn = false;
           setMicOnState(false);
           setErrors((e) => ({ ...e, mic: mediaError('audio', { name: 'NotFoundError' }) }));
@@ -275,7 +304,9 @@ export function useLocalMedia() {
     r.aStop?.();
     r.v?.stop();
     r.a = null;
+    r.aRaw = null;
     r.aStop = null;
+    setRawAudio(null);
     r.v = null;
     setAudioTrack(null);
     setVideoTrack(null);
@@ -293,6 +324,42 @@ export function useLocalMedia() {
     [r, startAudio],
   );
 
+  // A muted microphone, or the wrong input picked in the system settings, gives
+  // perfect digital silence (a working mic always picks up some room sound).
+  // Notice that, so people know why nobody can hear them.
+  useEffect(() => {
+    setMicSilent(false);
+    if (!rawAudio || !micOn) return;
+    let ctx;
+    try {
+      ctx = audioCtx();
+    } catch {
+      return;
+    }
+    // A copy, so muting (which can disable the real track) doesn't read as silence.
+    const probe = rawAudio.clone();
+    probe.enabled = true;
+    const src = ctx.createMediaStreamSource(new MediaStream([probe]));
+    const an = ctx.createAnalyser();
+    an.fftSize = 2048;
+    src.connect(an);
+    const buf = new Float32Array(2048);
+    let quiet = 0;
+    const id = setInterval(() => {
+      if (ctx.state !== 'running') return;
+      an.getFloatTimeDomainData(buf);
+      let peak = 0;
+      for (const v of buf) peak = Math.max(peak, Math.abs(v));
+      quiet = peak < 1e-5 ? quiet + 1 : 0;
+      setMicSilent(quiet >= 12); // 6 s of nothing at all
+    }, 500);
+    return () => {
+      clearInterval(id);
+      src.disconnect();
+      probe.stop();
+    };
+  }, [rawAudio, micOn]);
+
   const dismissError = useCallback((k) => setErrors((e) => ({ ...e, [k]: null })), []);
 
   useEffect(() => {
@@ -309,6 +376,7 @@ export function useLocalMedia() {
     micOn,
     camOn,
     audioTrack,
+    micSilent,
     videoTrack,
     camLoading,
     devices,

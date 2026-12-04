@@ -103,8 +103,9 @@ function addParticipant(room, info, fx) {
   const wasHost = room.hostClientId === info.clientId;
   // A tab that rejoins from scratch gets a new pid: drop its old entry first.
   for (const p of Object.values(room.participants)) {
-    if (p.clientId === info.clientId && p.id !== info.id) removeParticipant(room, p.id, fx);
+    if (p.clientId === info.clientId && p.id !== info.id) removeParticipant(room, p.id, fx, { rejoin: true });
   }
+  room.liveSince ||= Date.now(); // the meeting starts when the first person is in
   const self = {
     id: info.id,
     key: info.key,
@@ -135,9 +136,24 @@ function addParticipant(room, info, fx) {
   return { status: 'joined', ...snapshot(room, self) };
 }
 
-function removeParticipant(room, id, fx) {
-  if (!room.participants[id]) return;
+/*
+ * Usage totals for the home page: anonymous sums only (how many meetings,
+ * how long they ran, how long people spent in them). No names or codes.
+ */
+const MIN_MEETING_MS = 60_000; // shorter than this isn't counted as a meeting
+
+function endMeeting(room, fx, at = Date.now()) {
+  if (!room.liveSince) return;
+  const ms = Math.max(0, at - room.liveSince);
+  room.liveSince = null;
+  fx.push(['stat', ms >= MIN_MEETING_MS ? { meetings: 1, meetingMs: ms, longestMs: ms } : { meetingMs: ms }]);
+}
+
+function removeParticipant(room, id, fx, { at = Date.now(), rejoin = false } = {}) {
+  const gone = room.participants[id];
+  if (!gone) return;
   delete room.participants[id];
+  fx.push(['stat', { personMs: Math.max(0, at - gone.joinedAt) }]);
   fx.push(['emit', R(room.code), 'peer:left', { id }]);
   fx.push(['leave', id, room.code]);
   fx.push(['unseen', id]);
@@ -155,6 +171,7 @@ function removeParticipant(room, id, fx) {
   if (!Object.keys(room.participants).length) {
     for (const w of Object.keys(room.waiting)) admit(room, w, fx);
   }
+  if (!rejoin && !Object.keys(room.participants).length) endMeeting(room, fx, at);
 }
 
 function admit(room, id, fx) {
@@ -174,7 +191,8 @@ function pruneStale(room, seen, fx) {
     }
   }
   for (const [id, p] of Object.entries(room.participants)) {
-    if ((seen[id] || p.joinedAt) < cutoff) removeParticipant(room, id, fx);
+    // They were last heard from at seen[id]: count their time up to then.
+    if ((seen[id] || p.joinedAt) < cutoff) removeParticipant(room, id, fx, { at: Math.max(seen[id] || 0, p.joinedAt) });
   }
 }
 
@@ -210,6 +228,8 @@ export async function attachSignaling(httpServer, { rotateAfter = 0 } = {}) {
       else if (type === 'join') io.in(P(a)).socketsJoin(R(b));
       else if (type === 'leave') io.in(P(a)).socketsLeave(R(b));
       else if (type === 'unseen') await store.unseen(code, a).catch(() => {});
+      else if (type === 'stat') await store.addStats(a).catch((e) => console.warn('[stats]', e?.message || e));
+      else if (type === 'live') await store.setLive(code, a).catch(() => {});
       else if (type === 'admitted') {
         b.messages = await store.getMessages(code).catch(() => []);
         io.to(P(a)).emit('m', env('lobby:admitted', b));
@@ -226,9 +246,18 @@ export async function attachSignaling(httpServer, { rotateAfter = 0 } = {}) {
       const fresh = !room;
       room ||= newRoom(code);
       const before = fresh ? '' : JSON.stringify(room);
+      const liveKey = (r, gone) => {
+        const ps = gone ? [] : Object.values(r.participants);
+        return { people: ps.length, since: (!gone && r.liveSince) || 0, joined: ps.reduce((t, p) => t + p.joinedAt, 0) };
+      };
+      const was = JSON.stringify(liveKey(room));
       pruneStale(room, seen, fx);
       const out = fn(room, fx);
-      if (fx.some((f) => f[0] === 'delete')) return [null, out];
+      // Keep the list of meetings in progress current (for the live totals).
+      const deleted = fx.some((f) => f[0] === 'delete');
+      const now = liveKey(room, deleted);
+      if (JSON.stringify(now) !== was) fx.push(['live', now]);
+      if (deleted) return [null, out];
       const after = JSON.stringify(room);
       return [after === before ? undefined : { room, ttl: isEmpty(room) ? EMPTY_TTL : ROOM_TTL }, out];
     });
@@ -241,10 +270,13 @@ export async function attachSignaling(httpServer, { rotateAfter = 0 } = {}) {
   const sweep = setInterval(async () => {
     const codes = new Set();
     for (const s of io.of('/').sockets.values()) if (s.data.code) codes.add(s.data.code);
+    // Also meetings whose last tab vanished, which no instance has a socket for.
+    for (const code of await store.liveCodes().catch(() => [])) codes.add(code);
     for (const code of codes) {
       try {
         const seen = await store.seen(code);
-        if (Object.values(seen).some((ts) => ts < Date.now() - STALE_MS)) await withRoom(code, () => null);
+        const times = Object.values(seen);
+        if (!times.length || times.some((ts) => ts < Date.now() - STALE_MS)) await withRoom(code, () => null);
       } catch (e) {
         console.warn('[sweep]', e?.message || e);
       }
@@ -549,6 +581,9 @@ export async function attachSignaling(httpServer, { rotateAfter = 0 } = {}) {
       'host:end',
       asHost((room, fx) => {
         fx.push(['emit', R(room.code), 'ended']);
+        const now = Date.now();
+        for (const p of Object.values(room.participants)) fx.push(['stat', { personMs: Math.max(0, now - p.joinedAt) }]);
+        endMeeting(room, fx, now);
         for (const w of Object.keys(room.waiting)) fx.push(['emit', P(w), 'lobby:denied']);
         for (const id of Object.keys(room.participants)) fx.push(['leave', id, room.code]);
         fx.push(['delete']);

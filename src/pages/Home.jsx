@@ -205,6 +205,8 @@ export default function Home() {
                 <MonitorUp size={16} /> Screen sharing, chat and captions
               </li>
             </ul>
+
+            <MeetingLedger />
           </div>
 
           <div className="hx-day-panel">
@@ -412,6 +414,83 @@ export default function Home() {
       <Toasts toasts={toasts} dismiss={dismiss} />
     </div>
   );
+}
+
+/*
+ * Time everyone has spent in Openroom meetings, from /api/stats. While people
+ * are in calls the total keeps counting up, one second per person per second.
+ */
+function MeetingLedger() {
+  const [stats, setStats] = useState(null);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    let stop = false;
+    const load = () =>
+      fetch('/api/stats')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((s) => !stop && s && setStats({ ...s, receivedAt: Date.now() }))
+        .catch(() => {});
+    load();
+    const poll = setInterval(load, 60_000);
+    return () => {
+      stop = true;
+      clearInterval(poll);
+    };
+  }, []);
+  const live = stats?.peopleNow > 0;
+  useEffect(() => {
+    if (!live) return;
+    const id = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [live]);
+
+  if (!stats) return null;
+  const personMs = stats.personMs + stats.livePersonMs + stats.peopleNow * (Date.now() - stats.receivedAt);
+  const meetings = stats.meetings + stats.meetingsNow;
+  if (personMs < 60_000 && !meetings) return null; // nothing worth showing yet
+
+  return (
+    <div className="hx-ledger">
+      <p>
+        People have spent <span className="hx-ledger-time">{clock(personMs, live)}</span> in Openroom meetings, across{' '}
+        <strong>{plural(meetings, 'meeting')}</strong>
+        {stats.longestMs >= 3_600_000 ? (
+          <>
+            . The longest ran <strong>{duration(stats.longestMs)}</strong>.
+          </>
+        ) : (
+          '.'
+        )}
+      </p>
+      {live && (
+        <p className="hx-ledger-now">
+          <i aria-hidden="true" />
+          {plural(stats.peopleNow, 'person', 'people')} in {plural(stats.meetingsNow, 'meeting')} right now
+        </p>
+      )}
+    </div>
+  );
+}
+
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** 1,284 h 07 min 12 s (seconds only while it's counting) */
+function clock(ms, withSeconds) {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const pad = (n) => String(n).padStart(2, '0');
+  const parts = [];
+  if (h) parts.push(`${h.toLocaleString()} h`);
+  parts.push(`${h ? pad(m) : m} min`);
+  if (withSeconds) parts.push(`${pad(s % 60)} s`);
+  return parts.join(' ');
+}
+
+/** 6 h 12 min */
+function duration(ms) {
+  const m = Math.round(ms / 60_000);
+  return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
 }
 
 function startedAgo(ms) {

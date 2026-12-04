@@ -77,6 +77,15 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
 
   useWakeLock(true);
 
+  useEffect(() => {
+    if (media.micSilent) {
+      push({
+        text: "Your microphone isn't picking up any sound, so others can't hear you. Check that it isn't muted, or choose another microphone in Settings.",
+        timeout: 12000,
+      });
+    }
+  }, [media.micSilent, push]);
+
   /* ----------------------------------------------------------- connection */
 
   const applyJoin = useCallback(

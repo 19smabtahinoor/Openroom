@@ -109,6 +109,12 @@ export function Privacy() {
             automatically a few minutes after the last person leaves the meeting.
           </p>
           <p>
+            <strong>Usage totals.</strong> We keep running totals of how many meetings have been held, how long they
+            lasted, how much time people have spent in them together, and how many people are in meetings right now.
+            These are plain sums, shown on our home page. They don't include names, meeting codes or anything that
+            identifies you or a meeting.
+          </p>
+          <p>
             <strong>Information stored in your browser.</strong> Your display name, device and noise-cancellation
             preferences, scheduled meetings and recently joined rooms are saved in your browser's local storage on your
             device. They are not sent to our servers, and you can clear them at any time by clearing your browser's site
