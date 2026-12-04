@@ -199,6 +199,32 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
       removed: () => L().onLeave('removed'),
       ended: () => L().onLeave('ended'),
       disconnect: () => setOnline(false),
+      // Back after a network drop, as the same participant: catch up on what
+      // changed and repair any peer connections we missed.
+      resumed: (res) => {
+        setOnline(true);
+        if (res?.status !== 'resumed') return;
+        const mesh = meshRef.current;
+        const fresh = toMap(res.peers);
+        for (const id of Object.keys(L().peers)) if (!fresh[id]) mesh.remove(id);
+        setPeers(fresh);
+        setHostId(res.hostId);
+        setSettings(res.settings);
+        setWaiting(res.waiting || []);
+        if (res.messages?.length) {
+          setMessages((l) => {
+            const have = new Set(l.map((m) => m.id));
+            return [...l, ...res.messages.filter((m) => !have.has(m.id))].sort((a, b) => a.ts - b.ts).slice(-500);
+          });
+        }
+        for (const p of res.peers) {
+          if (mesh.peers.has(p.id)) continue;
+          // Whoever joined later makes the offer.
+          if (p.joinedAt > res.self.joinedAt) mesh.send(p.id, { resync: true });
+          else mesh.create(p.id, true);
+        }
+        socket.emit('state', L().myState);
+      },
       connect: async () => {
         // Socket came back after a network drop: rejoin and rebuild every peer connection.
         const st = L().myState;

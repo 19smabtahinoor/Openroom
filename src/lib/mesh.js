@@ -113,6 +113,13 @@ export class Mesh {
       else peer.queue.push(data.candidate);
     } else if (data.restart && peer?.initiator) {
       await this.offer(peer, true);
+    } else if (data.resync) {
+      // The other side lost our offer (it was briefly offline): offer again.
+      if (!peer) peer = this.create(from, true);
+      else if (peer.initiator) {
+        if (peer.pc.signalingState === 'have-local-offer') await peer.pc.setLocalDescription({ type: 'rollback' });
+        await this.offer(peer, true);
+      }
     }
   }
 

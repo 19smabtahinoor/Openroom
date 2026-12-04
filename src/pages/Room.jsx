@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { io } from 'socket.io-client';
+import { Signal } from '../lib/signal';
 import { useLocalMedia } from '../hooks/useLocalMedia';
 import { useAuthUser } from '../lib/auth';
 import { SIGNAL_URL } from '../lib/config';
@@ -24,6 +24,9 @@ export default function Room() {
   const [joinError, setJoinError] = useState('');
   const [iceServers, setIceServers] = useState(DEFAULT_ICE);
   const [connected, setConnected] = useState(false);
+  // 'ok' | 'slow' (still trying) | 'down' (gave up waiting; it keeps retrying)
+  const [link, setLink] = useState('ok');
+  const [attempt, setAttempt] = useState(0);
   const presentOnJoin = useRef(false);
 
   useEffect(() => {
@@ -43,20 +46,41 @@ export default function Room() {
   }, []);
 
   useEffect(() => {
-    const opts = { transports: ['websocket', 'polling'], reconnectionDelayMax: 4000 };
-    const s = SIGNAL_URL ? io(SIGNAL_URL, opts) : io(opts);
+    const s = new Signal();
     s.on('lobby:admitted', (d) => {
       setJoinData(d);
       setPhase('meeting');
     });
-    s.on('connect', () => setConnected(true));
+    const up = () => {
+      setConnected(true);
+      setLink('ok');
+    };
+    s.on('connect', up);
+    s.on('resumed', up);
+    // The server forgot us while we were waiting to be let in: ask again.
+    s.on('connect', () => setPhase((p) => (p === 'waiting' ? 'lobby' : p)));
     s.on('disconnect', () => setConnected(false));
     s.on('lobby:denied', () => setPhase((p) => (p === 'waiting' ? 'denied' : p)));
     setSocket(s);
-    return () => {
-      s.disconnect();
-    };
+    return () => s.close();
   }, []);
+
+  // Don't leave people looking at "Connecting…" forever.
+  useEffect(() => {
+    if (connected) return;
+    setLink('ok');
+    const slow = setTimeout(() => setLink('slow'), 6000);
+    const down = setTimeout(() => setLink('down'), 60000);
+    return () => {
+      clearTimeout(slow);
+      clearTimeout(down);
+    };
+  }, [connected, attempt]);
+
+  const retryConnect = () => {
+    socket?.disconnect().connect();
+    setAttempt((a) => a + 1);
+  };
 
   // Show who's already in the call while you're in the lobby.
   useEffect(() => {
@@ -197,6 +221,8 @@ export default function Room() {
       setName={setName}
       peek={peek}
       connected={connected}
+      link={link}
+      onRetry={retryConnect}
       joining={phase === 'joining'}
       error={joinError}
       onJoin={join}

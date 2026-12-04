@@ -17,7 +17,7 @@ function whoIsHere(peek) {
   return `${names[0]}, ${names[1]} and ${count - 2} more are in this call`;
 }
 
-export default function Lobby({ code, media, name, setName, peek, connected, joining, error, onJoin }) {
+export default function Lobby({ code, media, name, setName, peek, connected, link, onRetry, joining, error, onJoin }) {
   const navigate = useNavigate();
   const auth = useAuthUser();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -232,6 +232,19 @@ export default function Lobby({ code, media, name, setName, peek, connected, joi
                 )}
               </div>
             </>
+          )}
+          {!connected && link === 'slow' && (
+            <p className="conn-note" role="status">
+              Still connecting to the meeting server…
+            </p>
+          )}
+          {!connected && link === 'down' && (
+            <div className="conn-note down" role="alert">
+              <p>Can't reach the meeting server. Check your internet connection, then try again.</p>
+              <button className="link-btn" onClick={onRetry}>
+                Try again
+              </button>
+            </div>
           )}
           {error && <p className="warn small">{error}</p>}
           <p className="code-line">

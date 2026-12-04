@@ -40,16 +40,26 @@ npm run build
 npm start          # serves the app + signaling on http://localhost:3001 (PORT to change)
 ```
 
-### Hosting the site on Vercel
+### Deploying to Vercel
 
-Vercel serves only the static site. It can't run the Socket.IO signaling server, because that needs a long-running Node process with WebSockets. Split it in two:
+Everything runs on Vercel: the site, the small JSON API (`api/ice.js`, `api/health.js`) and the meeting server (`api/socket.js`, Socket.IO over Vercel's WebSocket support). `vercel.json` sets the build, gives the socket function its full 300-second duration, and sends every page route to `index.html`.
 
-1. **Signaling server:** deploy this repo to a Node host with WebSockets (Render, Railway, Fly.io, a VPS). Start command `npm start`. Set `CLERK_SECRET_KEY` (and TURN variables, if you use TURN) there. Check that `https://<server>/api/health` responds.
-2. **Site on Vercel:** `vercel.json` already sets the build and sends every route (`/privacy`, `/terms`, `/sso-callback`, meeting codes) to `index.html`. In Vercel → Settings → Environment Variables add:
-   - `VITE_CLERK_PUBLISHABLE_KEY` = your `pk_live_…` key
-   - `VITE_SIGNAL_URL` = the server address from step 1, e.g. `https://openroom-server.onrender.com`
+Two things make this work on Vercel:
 
-   Then redeploy. `VITE_` variables are built into the page, so changing them needs a new deploy.
+- **Redis for room state.** People in the same meeting can be connected to different function instances, so rooms, presence and chat live in Redis. In your Vercel project open **Storage → Create Database → Upstash for Redis** (free plan), connect it to the project, and Vercel adds `REDIS_URL` (or `KV_URL`) for you. Without it, people may not see each other.
+- **Seamless reconnects.** Vercel closes a WebSocket when the function hits its time limit (5 minutes on Hobby). Every 4 minutes the app opens a fresh connection, resumes the same participant on it and closes the old one, so calls carry on with no interruption. After a network drop it resumes the same way.
+
+Environment variables in Vercel → Settings → Environment Variables:
+
+| Variable | Value |
+| --- | --- |
+| `VITE_CLERK_PUBLISHABLE_KEY` | your `pk_live_…` key |
+| `CLERK_SECRET_KEY` | your `sk_live_…` key (server only) |
+| `REDIS_URL` | added by the Upstash integration |
+
+Redeploy after changing them. Check `https://<your-domain>/api/health`: it should say `"store":"redis"` and `"authRequired":true`. The project needs Fluid compute, which is on by default for projects created since April 2025 (Settings → Functions).
+
+Media never touches Vercel: audio and video go directly between browsers. You can also self-host with `npm run build && npm start`, which keeps rooms in memory, or uses Redis when `REDIS_URL` is set.
 
 ## Sign in with Google (Clerk)
 
@@ -69,12 +79,11 @@ Without these keys, Openroom runs in guest mode, and people join with a typed-in
 - Authorized JavaScript origin: `https://openroom.ancode.space`
 - Authorized redirect URI: `https://clerk.ancode.space/v1/oauth_callback` (confirm it in Clerk under SSO connections → Google → custom credentials)
 
-Keep keys in git-ignored local files: the production publishable key goes in `.env.production.local` (used only by `npm run build`). On a hosting provider, set the same variables in its dashboard instead. Local `npm run dev` needs a development key (`pk_test_…`) in `.env.local`, because live keys only work on your real domain.
+Keep keys in git-ignored local files: the production publishable key goes in `.env.production.local` (used only by `npm run build`). On Vercel, set the same variables in the project's dashboard instead. Local `npm run dev` needs a development key (`pk_test_…`) in `.env.local`, because live keys only work on your real domain.
 
 ## Using it across devices and networks
 
 - **Camera and mic need HTTPS** (localhost is the only exception). To test from a phone or laptop on your Wi-Fi, run `HTTPS=1 npm run dev` and open `https://<your-computer-ip>:5173`. Accept the self-signed certificate warning.
-- When you deploy, put it behind HTTPS (any host that runs Node works: Render, Railway, Fly.io, a VPS with Caddy/Nginx, …). WebSockets must be allowed.
 - **TURN server.** STUN alone works for most home networks. Some people sit behind strict firewalls or carrier NAT on mobile data, and they can only connect through a TURN relay. Set these environment variables on the server, for example with your own [coturn](https://github.com/coturn/coturn) or a hosted TURN service:
 
   ```bash
@@ -91,7 +100,11 @@ Keep keys in git-ignored local files: the production publishable key goes in `.e
 ## Project layout
 
 ```
-server/index.js          signaling, rooms, chat, host controls
+server/core.js           signaling, rooms, chat, host controls (shared by both entry points)
+server/store.js          room state: in memory, or Redis when REDIS_URL is set
+server/index.js          local / self-hosted server (npm start)
+api/                     Vercel Functions: socket.js (signaling), ice.js, health.js
+src/lib/signal.js        client connection: seamless reconnects, resume, de-duplication
 src/lib/mesh.js          WebRTC peer connections (one audio + one video transceiver per peer)
 src/hooks/               local media, audio levels, captions, wake lock
 src/pages/               Home, Lobby, Meeting, Room (flow), StatusScreen

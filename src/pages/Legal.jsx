@@ -87,7 +87,7 @@ export function Privacy() {
         <ul>
           <li>Your audio and video go directly between the people in a call (peer-to-peer). We don't record them or store them.</li>
           <li>We use your Google account only to show your name and photo in meetings and to make sure only signed-in people can join.</li>
-          <li>Chat messages are kept only in server memory while a meeting room is open, and are gone shortly after it closes.</li>
+          <li>Chat messages are kept only while a meeting room is open, and are deleted automatically shortly after it closes.</li>
           <li>We don't sell your data, show ads or track you across other websites.</li>
         </ul>
       ),
@@ -109,8 +109,8 @@ export function Privacy() {
           </p>
           <p>
             <strong>Chat messages.</strong> In-call messages pass through our server so everyone in the call and people
-            who join later can see them. They are held in memory only, never written to a database, and deleted when the
-            meeting room closes (a few minutes after the last person leaves).
+            who join later can see them. They are kept only in a short-lived meeting data store and are deleted
+            automatically a few minutes after the last person leaves the meeting.
           </p>
           <p>
             <strong>Information stored in your browser.</strong> Your display name, device and noise-cancellation
@@ -177,7 +177,11 @@ export function Privacy() {
               </a>
               .
             </li>
-            <li>Our hosting provider runs the server that relays signaling and chat.</li>
+            <li>
+              <strong>Vercel</strong> hosts the website and the server that relays signaling and chat, and{' '}
+              <strong>Upstash</strong> provides the short-lived data store that holds meeting state while a meeting is
+              running.
+            </li>
           </ul>
           <p>We may also disclose information if the law requires it.</p>
         </>
@@ -197,7 +201,8 @@ export function Privacy() {
       title: 'How long we keep it',
       body: (
         <p>
-          Meeting data and chat live only in server memory for as long as the meeting room is open. Your account stays
+          Meeting data and chat are kept only for as long as the meeting room is open, and are deleted automatically a
+          few minutes after the last person leaves. Your account stays
           with Clerk until you delete it. You can delete your account from <em>Manage account</em> in the app, or ask us
           to delete it for you.
         </p>
