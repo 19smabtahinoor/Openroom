@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Signal } from '../lib/signal';
+import { closeSignal, warmSignal } from '../lib/signal';
 import { useLocalMedia } from '../hooks/useLocalMedia';
 import { useAuthUser } from '../lib/auth';
 import { SIGNAL_URL } from '../lib/config';
@@ -46,7 +46,7 @@ export default function Room() {
   }, []);
 
   useEffect(() => {
-    const s = new Signal();
+    const s = warmSignal();
     s.on('lobby:admitted', (d) => {
       setJoinData(d);
       setPhase('meeting');
@@ -62,7 +62,8 @@ export default function Room() {
     s.on('disconnect', () => setConnected(false));
     s.on('lobby:denied', () => setPhase((p) => (p === 'waiting' ? 'denied' : p)));
     setSocket(s);
-    return () => s.close();
+    if (s.connected) up();
+    return () => closeSignal(s);
   }, []);
 
   // Don't leave people looking at "Connecting…" forever.

@@ -33,6 +33,7 @@ import {
   writeJSON,
 } from '../lib/utils';
 import { useAuthUser } from '../lib/auth';
+import { warmSignal } from '../lib/signal';
 import { GoogleIcon } from '../components/GoogleIcon';
 import { SiteFooter } from '../components/SiteFooter';
 import '@fontsource-variable/bricolage-grotesque/standard.css';
@@ -67,6 +68,7 @@ export default function Home() {
   useEffect(() => {
     document.title = 'Openroom: meetings without time limits';
     document.documentElement.classList.add('theme-dark');
+    warmSignal();
     return () => document.documentElement.classList.remove('theme-dark');
   }, []);
 

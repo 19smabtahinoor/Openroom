@@ -4,6 +4,19 @@ import { SIGNAL_URL } from './config';
 const PATH = '/api/socket'; // must match server/core.js
 const HEARTBEAT_MS = 20_000;
 
+let sharedSignal = null;
+
+/** Start the signaling connection early so opening a meeting doesn't have to wait for it. */
+export function warmSignal() {
+  return (sharedSignal ||= new Signal());
+}
+
+/** Reuse the warmed connection in the room, then release it when that room closes. */
+export function closeSignal(signal) {
+  if (sharedSignal === signal) sharedSignal = null;
+  signal.close();
+}
+
 /**
  * The connection to the Openroom signaling server, with a socket.io-like API
  * (on / off / emit / connected / connect / disconnect).
