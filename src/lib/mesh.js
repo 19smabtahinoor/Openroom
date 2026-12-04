@@ -38,8 +38,32 @@ export class Mesh {
   create(id, initiator) {
     if (this.peers.has(id)) return this.peers.get(id);
     const pc = new RTCPeerConnection({ iceServers: this.iceServers, bundlePolicy: 'max-bundle' });
-    const peer = { id, pc, initiator, stream: new MediaStream(), senders: {}, queue: [], timer: null };
+    const peer = {
+      id,
+      pc,
+      initiator,
+      stream: new MediaStream(),
+      senders: {},
+      queue: [],
+      timer: null,
+      connectTimer: null,
+      connectRetries: 0,
+    };
     this.peers.set(id, peer);
+
+    const watchConnecting = () => {
+      clearTimeout(peer.connectTimer);
+      peer.connectTimer = setTimeout(() => {
+        if (!['connecting', 'failed'].includes(pc.connectionState)) return;
+        if (peer.connectRetries >= 3) {
+          this.onConnState?.(id, 'failed');
+          return;
+        }
+        peer.connectRetries += 1;
+        this.restart(peer);
+        watchConnecting();
+      }, 8_000 + peer.connectRetries * 4_000);
+    };
 
     pc.onicecandidate = (e) => {
       if (e.candidate) this.send(id, { candidate: e.candidate.toJSON() });
@@ -54,11 +78,17 @@ export class Mesh {
       const s = pc.connectionState;
       this.onConnState?.(id, s);
       clearTimeout(peer.timer);
-      if (s === 'connected') this.applyBitrate();
-      else if (s === 'failed') this.restart(peer);
+      clearTimeout(peer.connectTimer);
+      if (s === 'connected') {
+        peer.connectRetries = 0;
+        this.applyBitrate();
+      } else if (s === 'failed') {
+        this.restart(peer);
+        watchConnecting();
+      }
       else if (s === 'disconnected') {
         peer.timer = setTimeout(() => pc.connectionState === 'disconnected' && this.restart(peer), 3000);
-      }
+      } else if (s === 'connecting') watchConnecting();
     };
 
     if (initiator) {
@@ -177,6 +207,7 @@ export class Mesh {
     const p = this.peers.get(id);
     if (!p) return;
     clearTimeout(p.timer);
+    clearTimeout(p.connectTimer);
     p.pc.close();
     this.peers.delete(id);
     this.chains.delete(id);

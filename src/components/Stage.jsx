@@ -93,7 +93,7 @@ export function Tile({ p, pinned, onPin, canPin, className = '', style, isHost }
       {connecting && (
         <span className="tile-conn">
           {p.conn === 'failed' || p.conn === 'disconnected' ? <WifiOff size={14} /> : <span className="mini-spinner" />}
-          {p.conn === 'failed' || p.conn === 'disconnected' ? 'Reconnecting…' : 'Connecting…'}
+          {p.conn === 'failed' ? 'Connection failed' : p.conn === 'disconnected' ? 'Reconnecting…' : 'Connecting…'}
         </span>
       )}
       <span className="tile-name">
