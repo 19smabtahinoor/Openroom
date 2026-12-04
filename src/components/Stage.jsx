@@ -63,7 +63,7 @@ export function Tile({ p, pinned, onPin, canPin, className = '', style, isHost }
         />
       ) : (
         <div className="tile-avatar">
-          <span className={`tile-avatar-circle ${p.speaking ? 'talking' : ''}`} style={{ background: `hsl(${hue} 52% 42%)` }}>
+          <span className={`tile-avatar-circle ${p.speaking ? 'talking' : ''}`}>
             {p.avatar ? <img src={p.avatar} alt="" referrerPolicy="no-referrer" /> : initials(p.name)}
           </span>
         </div>

@@ -5484,3 +5484,519 @@ body.mini-body {
     padding: 22px;
   }
 }
+
+/* =====================================================================
+   STUDIO: the in-call look
+   A calm, near-black console. Surfaces are separated by hairlines and
+   frosted glass rather than colour; amber is a signal (who's speaking,
+   what's on), red means muted or leave. Nothing bounces.
+   ===================================================================== */
+.meeting {
+  --st-bg: #06080d;
+  --st-raise: #0c1018;
+  --st-raise-2: #121827;
+  --st-glass: rgba(14, 18, 28, 0.72);
+  --st-glass-strong: rgba(16, 21, 32, 0.9);
+  --st-hair: rgba(255, 255, 255, 0.07);
+  --st-hair-2: rgba(255, 255, 255, 0.12);
+  --st-text: #e9ecf2;
+  --st-muted: #8b93a7;
+  --st-signal: #ffb547;
+  --st-signal-soft: rgba(255, 181, 71, 0.12);
+  --st-red: #f2555a;
+  --st-red-soft: rgba(242, 85, 90, 0.14);
+  --st-blur: blur(14px) saturate(140%);
+  background: radial-gradient(1400px 700px at 50% -20%, rgba(70, 96, 160, 0.1), transparent 60%), var(--st-bg);
+  color: var(--st-text);
+  font-feature-settings: 'tnum' 0;
+  letter-spacing: 0.005em;
+}
+.meeting-body {
+  padding: 14px 14px 0;
+  gap: 14px;
+}
+
+/* ---- tiles ---- */
+.meeting .tile {
+  border-radius: 14px;
+  background: linear-gradient(180deg, #111622, #0b0e16);
+  box-shadow: inset 0 0 0 1px var(--st-hair);
+}
+.meeting .tile .track-video {
+  background: var(--st-raise);
+}
+.meeting .tile::after {
+  border: 0;
+  box-shadow: inset 0 0 0 0 transparent;
+  transition: box-shadow 0.2s ease;
+}
+.meeting .tile.speaking::after {
+  box-shadow: inset 0 0 0 2px var(--st-signal), 0 0 0 1px rgba(255, 181, 71, 0.15);
+}
+.meeting .tile-avatar-circle {
+  width: clamp(40px, 30cqmin, 150px);
+  height: clamp(40px, 30cqmin, 150px);
+  background: hsl(var(--h) 16% 18%);
+  color: hsl(var(--h) 35% 84%);
+  box-shadow: inset 0 0 0 1px hsl(var(--h) 20% 32% / 0.6);
+  font-size: clamp(15px, 11cqmin, 58px);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.meeting .tile-avatar-circle.talking {
+  box-shadow: inset 0 0 0 1px hsl(var(--h) 30% 30% / 0.6), 0 0 0 3px rgba(255, 181, 71, 0.55), 0 0 32px rgba(255, 181, 71, 0.18);
+}
+.meeting .tile-name {
+  left: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(6, 8, 13, 0.55);
+  backdrop-filter: var(--st-blur);
+  -webkit-backdrop-filter: var(--st-blur);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-shadow: none;
+  gap: 6px;
+}
+.meeting .tile.side .tile-name,
+.meeting .tile.pip .tile-name {
+  left: 6px;
+  bottom: 6px;
+  padding: 3px 7px;
+  font-size: 11.5px;
+}
+.meeting .host-tag {
+  background: var(--st-signal-soft);
+  color: var(--st-signal);
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.meeting .tile-status {
+  top: 10px;
+  right: 10px;
+}
+.meeting .mic-off-badge,
+.meeting .speak-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  backdrop-filter: var(--st-blur);
+  -webkit-backdrop-filter: var(--st-blur);
+}
+.meeting .mic-off-badge {
+  background: rgba(6, 8, 13, 0.55);
+  color: var(--st-red);
+}
+.meeting .mic-off-badge svg {
+  width: 14px;
+  height: 14px;
+}
+.meeting .speak-badge {
+  background: rgba(6, 8, 13, 0.55);
+}
+.meeting .bars i {
+  background: var(--st-signal);
+}
+.meeting .tile-hand {
+  width: auto;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--st-signal);
+  color: #1f1505;
+  animation: none;
+}
+.meeting .tile-hand svg {
+  width: 14px;
+  height: 14px;
+}
+.meeting .tile-rec {
+  border-radius: 8px;
+  background: rgba(6, 8, 13, 0.55);
+  backdrop-filter: var(--st-blur);
+}
+.meeting .tile-conn {
+  border-radius: 8px;
+  background: rgba(6, 8, 13, 0.6);
+  backdrop-filter: var(--st-blur);
+}
+.meeting .tile-hover {
+  background: linear-gradient(180deg, rgba(6, 8, 13, 0.1), rgba(6, 8, 13, 0.35));
+}
+.meeting .tile-pin {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--st-glass);
+  border: 1px solid var(--st-hair-2);
+  backdrop-filter: var(--st-blur);
+}
+.meeting .tile-pin svg {
+  width: 18px;
+  height: 18px;
+}
+.meeting .tile.pip {
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--st-hair-2), 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+/* ---- control bar: a floating dock ---- */
+.meeting .controlbar {
+  height: 84px;
+  padding: 0 14px;
+}
+.meeting .cb-left {
+  gap: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--st-muted);
+}
+.meeting .cb-time {
+  color: var(--st-text);
+  font-variant-numeric: tabular-nums;
+}
+.meeting .cb-sep {
+  height: 14px;
+  background: var(--st-hair-2);
+}
+.meeting .cb-code {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.meeting .cb-center,
+.meeting .cb-side {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 18px;
+  background: var(--st-glass);
+  border: 1px solid var(--st-hair);
+  backdrop-filter: var(--st-blur);
+  -webkit-backdrop-filter: var(--st-blur);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.meeting .cb-side {
+  gap: 2px;
+}
+.meeting .cb-div {
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: var(--st-hair-2);
+}
+.meeting .cb-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--st-text);
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.meeting .cb-btn svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.8;
+}
+.meeting .cb-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+}
+.meeting .cb-btn:disabled {
+  color: #4b5366;
+}
+.meeting .cb-btn.active,
+.meeting .cb-btn.flat.active {
+  background: var(--st-signal-soft);
+  color: var(--st-signal);
+  box-shadow: inset 0 0 0 1px rgba(255, 181, 71, 0.28);
+  transform: none;
+}
+.meeting .cb-btn.active:hover:not(:disabled) {
+  background: rgba(255, 181, 71, 0.18);
+}
+.meeting .cb-btn.off,
+.meeting .cb-group .cb-btn.off {
+  background: var(--st-red-soft);
+  color: var(--st-red);
+  box-shadow: inset 0 0 0 1px rgba(242, 85, 90, 0.25);
+}
+.meeting .cb-btn.off:hover,
+.meeting .cb-group .cb-btn.off:hover {
+  background: rgba(242, 85, 90, 0.22);
+}
+.meeting .cb-group {
+  display: flex;
+  background: rgba(255, 255, 255, 0.035);
+  border-radius: 12px;
+}
+.meeting .cb-group .cb-btn {
+  background: transparent;
+}
+.meeting .cb-caret {
+  width: 22px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px 0 0 12px;
+  color: var(--st-muted);
+}
+.meeting .cb-caret svg {
+  width: 15px;
+  height: 15px;
+}
+.meeting .cb-caret:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--st-text);
+}
+.meeting .cb-leave {
+  width: 56px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--st-red);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(242, 85, 90, 0.25);
+  transition: background 0.15s;
+}
+.meeting .cb-leave:hover {
+  background: #ff6b70;
+}
+.meeting .cb-leave svg {
+  width: 20px;
+  height: 20px;
+}
+.meeting .cb-btn.flat {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  color: var(--st-muted);
+}
+.meeting .cb-btn.flat:hover:not(:disabled) {
+  color: var(--st-text);
+}
+.meeting .cb-btn.flat.notes-on:not(.active) {
+  color: var(--st-signal);
+}
+.meeting .cb-badge {
+  top: -3px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  font-size: 10.5px;
+  background: #2a3348;
+  color: var(--st-text);
+  box-shadow: 0 0 0 2px var(--st-bg);
+}
+.meeting .warn-badge {
+  border-radius: 6px;
+}
+.meeting .cb-rec,
+.meeting .cb-notes {
+  height: 28px;
+  margin-left: 4px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.meeting .cb-notes {
+  background: var(--st-signal-soft);
+  color: var(--st-signal);
+}
+
+/* ---- panels ---- */
+.meeting .panel {
+  background: var(--st-raise);
+  border: 1px solid var(--st-hair);
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+.meeting .panel-head {
+  padding: 14px 12px 10px 20px;
+  border-bottom: 1px solid var(--st-hair);
+  margin-bottom: 8px;
+}
+.meeting .panel-head h2 {
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  font-family: var(--font);
+}
+.meeting .panel-head .icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--st-muted);
+}
+.meeting .panel-head .icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.meeting .panel-toggle,
+.meeting .chat-note,
+.meeting .chat-input {
+  background: var(--st-raise-2);
+  border: 1px solid var(--st-hair);
+  border-radius: 12px;
+}
+.meeting .chat-input {
+  border-radius: 14px;
+}
+.meeting .add-people {
+  border-radius: 12px;
+}
+.meeting .search {
+  border-color: var(--st-hair-2);
+  border-radius: 12px;
+}
+.meeting .notes-status,
+.meeting .notes-tabs {
+  background: var(--st-raise-2);
+  border-color: var(--st-hair);
+}
+
+/* ---- overlays: captions, banners, reactions ---- */
+.meeting .captions {
+  bottom: 16px;
+  width: min(760px, 88%);
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: rgba(6, 8, 13, 0.78);
+  border: 1px solid var(--st-hair);
+  backdrop-filter: var(--st-blur);
+  -webkit-backdrop-filter: var(--st-blur);
+  font-size: 17px;
+  line-height: 1.45;
+}
+.meeting .captions strong {
+  color: var(--st-signal);
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+}
+.meeting .admit-banner,
+.meeting .stage-pill {
+  border-radius: 14px;
+  background: var(--st-glass-strong);
+  border: 1px solid var(--st-hair-2);
+  backdrop-filter: var(--st-blur);
+  -webkit-backdrop-filter: var(--st-blur);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+.meeting .admit-banner span,
+.meeting .stage-pill span {
+  border-radius: 9px;
+}
+.meeting .reaction-bar {
+  border-radius: 16px;
+  background: var(--st-glass-strong);
+  border: 1px solid var(--st-hair);
+  backdrop-filter: var(--st-blur);
+}
+.meeting .reaction-bar button {
+  border-radius: 10px;
+}
+.meeting .fr-emoji {
+  font-size: 36px;
+}
+.meeting .fr-name {
+  border-radius: 6px;
+  background: rgba(6, 8, 13, 0.7);
+  font-size: 11.5px;
+}
+.meeting .offline-banner {
+  background: var(--st-red-soft);
+  color: #ffb4b6;
+  border-bottom: 1px solid rgba(242, 85, 90, 0.3);
+}
+
+/* ---- menus and toasts in the call ---- */
+.meeting .popover.dark {
+  background: var(--st-glass-strong);
+  border: 1px solid var(--st-hair-2);
+  border-radius: 14px;
+  backdrop-filter: var(--st-blur);
+  -webkit-backdrop-filter: var(--st-blur);
+  padding: 6px;
+}
+.meeting .popover.dark .menu-item {
+  border-radius: 9px;
+  min-height: 40px;
+  font-size: 14px;
+}
+.meeting .popover.dark .menu-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+}
+.meeting .popover.dark .menu-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--st-muted);
+}
+.meeting .toasts.dark .toast {
+  background: var(--st-glass-strong);
+  border: 1px solid var(--st-hair-2);
+  border-radius: 14px;
+  backdrop-filter: var(--st-blur);
+  -webkit-backdrop-filter: var(--st-blur);
+  font-size: 13.5px;
+}
+
+/* ---- the whiteboard sits in the same console ---- */
+.meeting .wb-tools,
+.meeting .wb-actions {
+  background: var(--st-glass);
+  border-color: var(--st-hair);
+  backdrop-filter: var(--st-blur);
+}
+.meeting .wb-tool.on,
+.meeting .wb-size.on {
+  background: var(--st-signal-soft);
+  color: var(--st-signal);
+  box-shadow: inset 0 0 0 1px rgba(255, 181, 71, 0.28);
+}
+
+.more-sm,
+.more-badge {
+  display: none;
+}
+@media (max-width: 640px) {
+  .meeting .controlbar {
+    padding: 0 8px;
+  }
+  .meeting .cb-right {
+    display: none;
+  }
+  .more-sm {
+    display: block;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--st-hair);
+  }
+  .meeting .more-badge {
+    display: grid;
+    background: var(--st-signal);
+    color: #1f1505;
+  }
+  .meeting .cb-center {
+    gap: 2px;
+    padding: 5px;
+    border-radius: 16px;
+  }
+  .meeting .cb-div {
+    margin: 0 2px;
+  }
+}
+@media (max-width: 480px) {
+  .meeting .cb-btn {
+    width: 40px;
+    height: 40px;
+  }
+  .meeting .cb-leave {
+    width: 48px;
+    height: 40px;
+  }
+  .meeting .cb-side {
+    padding: 4px;
+  }
+}

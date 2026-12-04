@@ -28,7 +28,7 @@ export function Logo({ size = 40, withText = true, dark = false }) {
 export function Avatar({ name, src, size = 40, className = '' }) {
   const [broken, setBroken] = useState(false);
   const hue = hueFor(name);
-  const style = { width: size, height: size, fontSize: size * 0.42, background: `hsl(${hue} 52% 42%)` };
+  const style = { width: size, height: size, fontSize: size * 0.42, background: `hsl(${hue} 26% 28%)`, color: `hsl(${hue} 55% 88%)` };
   if (src && !broken) {
     return (
       <img

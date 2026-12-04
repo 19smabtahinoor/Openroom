@@ -114,18 +114,15 @@ export default function ControlBar(c) {
           <button className="cb-caret" onClick={() => toggle('cam')} aria-label="Video settings">
             <ChevronUp size={18} />
           </button>
-          <Btn
-            on={media.camOn}
-            warn={!!media.errors.cam}
-            onClick={c.onToggleCam}
-            label={media.camOn ? 'Turn off camera (Ctrl + E)' : 'Turn on camera (Ctrl + E)'}
-          >
+          <Btn on={media.camOn} warn={!!media.errors.cam} onClick={c.onToggleCam} label={media.camOn ? 'Turn off camera (Ctrl + E)' : 'Turn on camera (Ctrl + E)'}>
             {media.camOn ? <Video size={22} /> : <VideoOff size={22} />}
           </Btn>
           <Popover open={pop === 'cam'} onClose={close} className="dark device-pop">
             <DeviceMenu media={media} kinds={['videoinput']} />
           </Popover>
         </div>
+
+        <span className="cb-div" aria-hidden="true" />
 
         <Btn
           active={c.ccOn}
@@ -162,7 +159,25 @@ export default function ControlBar(c) {
           <Btn onClick={() => toggle('more')} label="More options">
             <EllipsisVertical size={22} />
           </Btn>
+          {c.unread ? <span className="cb-badge more-badge">{c.unread}</span> : null}
           <Popover open={pop === 'more'} onClose={close} className="dark more-menu">
+            {/* On phones the panel buttons on the right don't fit, so they live here. */}
+            <div className="more-sm">
+              <MenuItem icon={Users} onClick={() => (close(), c.onPanel('people'))}>
+                People ({c.peopleCount})
+              </MenuItem>
+              <MenuItem icon={MessageSquareText} onClick={() => (close(), c.onPanel('chat'))}>
+                {c.unread ? `Chat (${c.unread} new)` : 'Chat'}
+              </MenuItem>
+              <MenuItem icon={Info} onClick={() => (close(), c.onPanel('info'))}>
+                Meeting details
+              </MenuItem>
+              {c.isHost && (
+                <MenuItem icon={Shield} onClick={() => (close(), c.onPanel('host'))}>
+                  Host controls
+                </MenuItem>
+              )}
+            </div>
             <MenuItem icon={LayoutGrid} onClick={() => (close(), c.onLayout())}>
               Change layout
             </MenuItem>
@@ -175,7 +190,7 @@ export default function ControlBar(c) {
             <MenuItem icon={SmilePlus} onClick={() => (close(), c.onToggleReactions())}>
               Reactions
             </MenuItem>
-            {(c.presenting || c.sharingAudio) ? (
+            {c.presenting || c.sharingAudio ? (
               <MenuItem icon={MonitorX} onClick={() => (close(), c.onStopShare())}>
                 Stop sharing
               </MenuItem>
@@ -213,6 +228,8 @@ export default function ControlBar(c) {
           </Popover>
         </span>
 
+        <span className="cb-div" aria-hidden="true" />
+
         <span className="cb-wrap">
           <button className="cb-leave" onClick={c.onLeaveClick} aria-label="Leave call" title="Leave call">
             <PhoneOff size={22} />
@@ -240,23 +257,25 @@ export default function ControlBar(c) {
       </div>
 
       <div className="cb-right">
-        <Btn className="flat" active={c.panel === 'info'} onClick={() => c.onPanel('info')} label="Meeting details">
-          <Info size={22} />
-        </Btn>
-        <Btn className="flat" active={c.panel === 'people'} onClick={() => c.onPanel('people')} label="Show everyone (Ctrl + Alt + P)" badge={c.peopleCount}>
-          <Users size={22} />
-        </Btn>
-        <Btn className="flat" active={c.panel === 'chat'} onClick={() => c.onPanel('chat')} label="Chat with everyone (Ctrl + Alt + C)" badge={c.unread || null}>
-          <MessageSquareText size={22} />
-        </Btn>
-        <Btn className={`flat ${c.notesOn ? 'notes-on' : ''}`} active={c.panel === 'notes'} onClick={() => c.onPanel('notes')} label="AI notes (Ctrl + Alt + N)">
-          <Sparkles size={22} />
-        </Btn>
-        {c.isHost && (
-          <Btn className="flat" active={c.panel === 'host'} onClick={() => c.onPanel('host')} label="Host controls">
-            <Shield size={22} />
+        <div className="cb-side">
+          <Btn className="flat" active={c.panel === 'info'} onClick={() => c.onPanel('info')} label="Meeting details">
+            <Info size={22} />
           </Btn>
-        )}
+          <Btn className="flat" active={c.panel === 'people'} onClick={() => c.onPanel('people')} label="Show everyone (Ctrl + Alt + P)" badge={c.peopleCount}>
+            <Users size={22} />
+          </Btn>
+          <Btn className="flat" active={c.panel === 'chat'} onClick={() => c.onPanel('chat')} label="Chat with everyone (Ctrl + Alt + C)" badge={c.unread || null}>
+            <MessageSquareText size={22} />
+          </Btn>
+          <Btn className={`flat ${c.notesOn ? 'notes-on' : ''}`} active={c.panel === 'notes'} onClick={() => c.onPanel('notes')} label="AI notes (Ctrl + Alt + N)">
+            <Sparkles size={22} />
+          </Btn>
+          {c.isHost && (
+            <Btn className="flat" active={c.panel === 'host'} onClick={() => c.onPanel('host')} label="Host controls">
+              <Shield size={22} />
+            </Btn>
+          )}
+        </div>
       </div>
     </footer>
   );
