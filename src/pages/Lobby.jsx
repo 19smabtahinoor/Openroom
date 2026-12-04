@@ -201,55 +201,40 @@ export default function Lobby({ code, media, name, setName, peek, connected, lin
             <p className="knock-text">Google sign-in couldn't load on this address, so you're joining as a guest.</p>
           )}
 
-          {auth.enabled && !auth.isSignedIn ? (
-            <div className="signin-gate">
-              <p>Sign in with your Google account to join this meeting</p>
-              <button className="google-btn" onClick={auth.signInWithGoogle} disabled={!auth.loaded}>
-                <GoogleIcon size={20} /> {auth.loaded ? 'Continue with Google' : 'Loading…'}
-              </button>
-              <small>People in the call will see your Google name and photo.</small>
-              <button className="link-btn" onClick={auth.signIn} disabled={!auth.loaded}>
-                Other sign-in options
-              </button>
-            </div>
-          ) : (
-            <>
-              {editName && !auth.isSignedIn && (
-                <form
-                  className="name-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (name.trim()) submit(false);
-                  }}
-                >
-                  <input
-                    ref={nameRef}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="What's your name?"
-                    aria-label="Your name"
-                    maxLength={60}
-                    autoFocus
-                  />
-                </form>
-              )}
-
-              <button className="btn-primary join-now" onClick={() => submit(false)} disabled={!canJoin && !!name.trim()}>
-                {joining ? 'Joining…' : !connected ? 'Connecting…' : mustKnock ? 'Ask to join' : 'Join now'}
-              </button>
-
-              <div className="other-options">
-                <button className="link-btn" onClick={() => submit(true)} disabled={!canJoin}>
-                  <MonitorUp size={18} /> Present
-                </button>
-                {!editName && !auth.isSignedIn && (
-                  <button className="link-btn" onClick={() => setEditName(true)}>
-                    Not {name.trim()}? Change name
-                  </button>
-                )}
-              </div>
-            </>
+          {editName && !auth.isSignedIn && (
+            <form
+              className="name-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (name.trim()) submit(false);
+              }}
+            >
+              <input
+                ref={nameRef}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="What's your name?"
+                aria-label="Your name"
+                maxLength={60}
+                autoFocus
+              />
+            </form>
           )}
+
+          <button className="btn-primary join-now" onClick={() => submit(false)} disabled={!canJoin && !!name.trim()}>
+            {joining ? 'Joining…' : !connected ? 'Connecting…' : mustKnock ? 'Ask to join' : 'Join now'}
+          </button>
+
+          <div className="other-options">
+            <button className="link-btn" onClick={() => submit(true)} disabled={!canJoin}>
+              <MonitorUp size={18} /> Present
+            </button>
+            {!editName && !auth.isSignedIn && (
+              <button className="link-btn" onClick={() => setEditName(true)}>
+                Not {name.trim()}? Change name
+              </button>
+            )}
+          </div>
           {!connected && link === 'slow' && (
             <p className="conn-note" role="status">
               Still connecting to the meeting server…

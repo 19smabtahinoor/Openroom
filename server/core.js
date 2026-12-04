@@ -317,13 +317,12 @@ export async function attachSignaling(httpServer, { rotateAfter = 0 } = {}) {
       if (!CODE_RE.test(code)) return reply({ error: 'Invalid meeting code' });
 
       let profile = null;
-      if (process.env.CLERK_SECRET_KEY) {
+      if (process.env.CLERK_SECRET_KEY && payload?.token) {
         try {
           profile = await verifyUser(payload?.token);
         } catch (e) {
           console.warn('[auth] verification failed:', e?.message || e);
         }
-        if (!profile) return reply({ error: 'Please sign in with Google to join this meeting', code: 'auth' });
       }
 
       try {

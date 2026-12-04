@@ -46,6 +46,6 @@ await attachSignaling(server, { rotateAfter: Number(process.env.ROTATE_MS) || 0 
 server.listen(PORT, () => {
   const h = health();
   console.log(`Openroom server listening on http://localhost:${PORT}`);
-  console.log(h.authRequired ? 'Sign-in required to join (Clerk)' : 'Guests can join (set CLERK_SECRET_KEY to require sign-in)');
+  console.log(h.authEnabled ? 'Google sign-in is available; guests can also join' : 'Guests can join (configure Clerk to enable Google sign-in)');
   console.log(`Rooms are kept in ${h.store}`);
 });

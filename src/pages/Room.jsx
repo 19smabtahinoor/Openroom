@@ -100,7 +100,6 @@ export default function Room() {
     async (present = false) => {
       const n = name.trim();
       if (!n || !socket) return;
-      if (auth.enabled && !auth.isSignedIn) return auth.signInWithGoogle();
       setStoredName(n);
       setJoinError('');
       presentOnJoin.current = present;
@@ -111,7 +110,11 @@ export default function Room() {
         { code, name: n, avatar, token, clientId: getClientId(), audio: media.micOn, video: media.camOn },
         (res) => {
           if (res?.error) {
-            setJoinError(res.code === 'auth' ? 'Your sign-in expired. Please sign in with Google again.' : res.error);
+            setJoinError(
+              res.code === 'auth'
+                ? 'Guest access is not enabled on this server yet. Update the server to allow joining by name, or sign in with Google.'
+                : res.error,
+            );
             setPhase('lobby');
           } else if (res?.status === 'waiting') {
             setPhase('waiting');

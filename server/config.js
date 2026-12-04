@@ -2,7 +2,7 @@
 
 export const redisUrl = () => process.env.REDIS_URL || process.env.KV_URL || '';
 
-export const authRequired = () => !!process.env.CLERK_SECRET_KEY;
+export const authEnabled = () => !!process.env.CLERK_SECRET_KEY;
 
 export function iceServers() {
   const stun = (process.env.STUN_URLS || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302')
@@ -21,5 +21,5 @@ export function iceServers() {
 }
 
 export function health() {
-  return { ok: true, authRequired: authRequired(), store: redisUrl() ? 'redis' : 'memory' };
+  return { ok: true, authEnabled: authEnabled(), guestAccess: true, store: redisUrl() ? 'redis' : 'memory' };
 }

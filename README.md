@@ -57,13 +57,13 @@ Environment variables in Vercel → Settings → Environment Variables:
 | `CLERK_SECRET_KEY` | your `sk_live_…` key (server only) |
 | `REDIS_URL` | added by the Upstash integration |
 
-Redeploy after changing them. Check `https://<your-domain>/api/health`: it should say `"store":"redis"` and `"authRequired":true`. The project needs Fluid compute, which is on by default for projects created since April 2025 (Settings → Functions).
+Redeploy after changing them. Check `https://<your-domain>/api/health`: it should say `"store":"redis"` and `"guestAccess":true`. The project needs Fluid compute, which is on by default for projects created since April 2025 (Settings → Functions).
 
 Media never touches Vercel: audio and video go directly between browsers. You can also self-host with `npm run build && npm start`, which keeps rooms in memory, or uses Redis when `REDIS_URL` is set.
 
 ## Sign in with Google (Clerk)
 
-With Clerk configured, **everyone must sign in with Google before joining a meeting**. The lobby shows "Continue with Google" instead of "Join now", and the server checks each person's Clerk session before letting them in. People join with their Google name and photo, and nobody can type in someone else's name.
+With Clerk configured, people can sign in with Google or continue as a guest by entering a name. Signed-in participants use their Google name and photo; guests can choose a display name. The server verifies Clerk sessions when a token is provided.
 
 1. In the [Clerk Dashboard](https://dashboard.clerk.com), enable **Google** under *SSO connections*. Development instances use Clerk's shared Google credentials, so localhost works right away.
 2. Create `.env` (see `.env.example`) with both keys:
@@ -73,7 +73,7 @@ With Clerk configured, **everyone must sign in with Google before joining a meet
    ```
 3. Restart `npm run dev`.
 
-Without these keys, Openroom runs in guest mode, and people join with a typed-in name.
+Without these keys, Openroom runs in guest mode, and people join with a typed-in name. Adding Clerk enables Google sign-in without removing guest access.
 
 **Production (e.g. https://openroom.ancode.space):** use your Clerk *production* instance keys (`pk_live_…`, `sk_live_…`). Set `VITE_CLERK_PUBLISHABLE_KEY` before `npm run build`, because it is built into the page, and set `CLERK_SECRET_KEY` on the server. Google sign-in in production needs your own Google OAuth client:
 - Authorized JavaScript origin: `https://openroom.ancode.space`
