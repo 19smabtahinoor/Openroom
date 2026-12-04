@@ -40,6 +40,17 @@ npm run build
 npm start          # serves the app + signaling on http://localhost:3001 (PORT to change)
 ```
 
+### Hosting the site on Vercel
+
+Vercel serves only the static site. It can't run the Socket.IO signaling server, because that needs a long-running Node process with WebSockets. Split it in two:
+
+1. **Signaling server:** deploy this repo to a Node host with WebSockets (Render, Railway, Fly.io, a VPS). Start command `npm start`. Set `CLERK_SECRET_KEY` (and TURN variables, if you use TURN) there. Check that `https://<server>/api/health` responds.
+2. **Site on Vercel:** `vercel.json` already sets the build and sends every route (`/privacy`, `/terms`, `/sso-callback`, meeting codes) to `index.html`. In Vercel → Settings → Environment Variables add:
+   - `VITE_CLERK_PUBLISHABLE_KEY` = your `pk_live_…` key
+   - `VITE_SIGNAL_URL` = the server address from step 1, e.g. `https://openroom-server.onrender.com`
+
+   Then redeploy. `VITE_` variables are built into the page, so changing them needs a new deploy.
+
 ## Sign in with Google (Clerk)
 
 With Clerk configured, **everyone must sign in with Google before joining a meeting**. The lobby shows "Continue with Google" instead of "Join now", and the server checks each person's Clerk session before letting them in. People join with their Google name and photo, and nobody can type in someone else's name.

@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { useLocalMedia } from '../hooks/useLocalMedia';
 import { useAuthUser } from '../lib/auth';
+import { SIGNAL_URL } from '../lib/config';
 import Lobby from './Lobby';
 import Meeting from './Meeting';
 import { StatusScreen } from './StatusScreen';
@@ -35,14 +36,15 @@ export default function Room() {
   }, [auth.user?.name]);
 
   useEffect(() => {
-    fetch('/api/ice')
+    fetch(`${SIGNAL_URL}/api/ice`)
       .then((r) => r.json())
       .then((d) => d?.iceServers?.length && setIceServers(d.iceServers))
       .catch(() => {});
   }, []);
 
   useEffect(() => {
-    const s = io({ transports: ['websocket', 'polling'], reconnectionDelayMax: 4000 });
+    const opts = { transports: ['websocket', 'polling'], reconnectionDelayMax: 4000 };
+    const s = SIGNAL_URL ? io(SIGNAL_URL, opts) : io(opts);
     s.on('lobby:admitted', (d) => {
       setJoinData(d);
       setPhase('meeting');

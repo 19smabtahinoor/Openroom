@@ -78,6 +78,13 @@ function iceServers() {
   return list;
 }
 
+// Let a separately hosted site (e.g. Vercel) call the API.
+app.use('/api', (req, res, next) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Methods', 'GET');
+  next();
+});
+
 app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: rooms.size, authRequired: AUTH_REQUIRED }));
 app.get('/api/ice', (_req, res) => res.json({ iceServers: iceServers() }));
 
