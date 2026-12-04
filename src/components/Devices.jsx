@@ -34,8 +34,8 @@ export function labelFor(media, kind) {
 
 export const NOISE_LEVELS = [
   { id: 'off', title: 'Off', sub: 'No noise filtering. Best for music or instruments.' },
-  { id: 'standard', title: 'Standard', sub: "Your browser's built-in noise suppression." },
-  { id: 'strong', title: 'Strong', sub: 'Also removes hum, hiss, fans and keyboard noise between words.' },
+  { id: 'standard', title: 'Standard', sub: "Your browser's built-in noise suppression. Uses the least battery." },
+  { id: 'strong', title: 'Strong (AI)', sub: 'An AI model keeps your voice and removes everything else: fans, traffic, typing, TV and people nearby.' },
 ];
 
 /** Quick noise-cancellation picker for the in-call mic menu. */

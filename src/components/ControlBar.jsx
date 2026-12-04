@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   Captions,
   ChevronUp,
+  Circle,
+  CircleStop,
   Copy,
   EllipsisVertical,
   Hand,
@@ -15,6 +17,7 @@ import {
   MonitorUp,
   MonitorX,
   PhoneOff,
+  PictureInPicture2,
   Settings,
   Shield,
   SmilePlus,
@@ -46,6 +49,15 @@ function Btn({ on = true, danger, active, label, onClick, children, badge, warn,
   );
 }
 
+function RecTimer({ since }) {
+  const now = useClock(1000);
+  const secs = Math.max(0, Math.floor((now.getTime() - since) / 1000));
+  const h = Math.floor(secs / 3600);
+  const m = String(Math.floor((secs % 3600) / 60)).padStart(h ? 2 : 1, '0');
+  const ss = String(secs % 60).padStart(2, '0');
+  return <span className="cb-rec-time">{h ? `${h}:${m}:${ss}` : `${m}:${ss}`}</span>;
+}
+
 export default function ControlBar(c) {
   const now = useClock(5000);
   const [pop, setPop] = useState(null); // 'mic' | 'cam' | 'more' | 'leave'
@@ -59,6 +71,16 @@ export default function ControlBar(c) {
         <span className="cb-time">{formatTime(now)}</span>
         <span className="cb-sep" />
         <span className="cb-code">{c.code}</span>
+        {c.recording ? (
+          <button className="cb-rec" onClick={c.onRecord} title="Stop recording">
+            <i aria-hidden="true" /> <RecTimer since={c.recording.startedAt} />
+            <CircleStop size={16} />
+          </button>
+        ) : c.othersRecording?.length ? (
+          <span className="cb-rec others" title={`${c.othersRecording.join(', ')} ${c.othersRecording.length > 1 ? 'are' : 'is'} recording`}>
+            <i aria-hidden="true" /> Recording
+          </span>
+        ) : null}
       </div>
 
       <div className="cb-center">
@@ -143,6 +165,12 @@ export default function ControlBar(c) {
             </MenuItem>
             <MenuItem icon={c.presenting ? MonitorX : MonitorUp} onClick={() => (close(), c.presenting ? c.onStopShare() : c.onStartShare())}>
               {c.presenting ? 'Stop presenting' : 'Present now'}
+            </MenuItem>
+            <MenuItem icon={PictureInPicture2} disabled={!c.pipSupported} onClick={() => (close(), c.onPip())}>
+              {!c.pipSupported ? 'Mini window needs Chrome or Edge' : c.pipOpen ? 'Close mini window' : 'Open mini window'}
+            </MenuItem>
+            <MenuItem icon={c.recording ? CircleStop : Circle} disabled={!c.recSupported} onClick={() => (close(), c.onRecord())}>
+              {!c.recSupported ? 'Recording needs a desktop browser' : c.recording ? 'Stop recording' : 'Record meeting'}
             </MenuItem>
             <MenuItem icon={Copy} onClick={() => (close(), c.onCopy())}>
               Copy meeting link

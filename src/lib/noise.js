@@ -1,103 +1,101 @@
+import { GtcrnWorkletNode, RnnoiseWorkletNode, loadGtcrn, loadRnnoise } from '@sapphi-red/web-noise-suppressor';
+import gtcrnWorklet from '@sapphi-red/web-noise-suppressor/gtcrnWorklet.js?url';
+import gtcrnWasm from '@sapphi-red/web-noise-suppressor/gtcrn.wasm?url';
+import rnnoiseWorklet from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url';
+import rnnoiseWasm from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url';
+import rnnoiseSimdWasm from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url';
 import { audioCtx } from '../hooks/misc';
 
 /*
- * "Strong" noise cancellation, layered on top of the browser's own suppression:
- *   high-pass (rumble, hum, desk thumps) -> low-pass (hiss) -> gentle compressor
- *   -> adaptive noise gate.
- * The gate runs in an AudioWorklet on the audio thread, so it keeps working
- * when the tab is in the background (normal timers get throttled there).
- * It learns the room's noise floor continuously and only opens for sound that
- * stands clearly above it, with a short hold so word endings aren't clipped.
+ * "Strong" noise cancellation: an AI speech-enhancement model that keeps your
+ * voice and removes everything else (fans, traffic, typing, TV, people nearby).
+ *
+ *   mic -> high-pass (rumble, desk thumps) -> AI model -> gentle leveller
+ *       -> soft limiter -> clean track
+ *
+ * Model: GTCRN, a small speech-enhancement network, with RNNoise as a fallback.
+ * Both run as WebAssembly inside an AudioWorklet on the audio thread, so they
+ * keep working when the tab is in the background. The browser's own noise
+ * suppression is switched off for this mode so the two don't fight.
  */
-const GATE_SRC = `
-class OpenroomGate extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.floor = 0.004;
-    this.g = 0;
-    this.hold = 0;
-  }
-  process(inputs, outputs) {
-    const inp = inputs[0];
-    const out = outputs[0];
-    if (!inp || !inp.length) return true;
-    const ch0 = inp[0];
-    const n = ch0.length;
-    let sum = 0;
-    for (let i = 0; i < n; i++) sum += ch0[i] * ch0[i];
-    const rms = Math.sqrt(sum / n);
 
-    // Noise floor: drops quickly to quiet moments, rises very slowly.
-    this.floor = rms < this.floor ? this.floor * 0.9 + rms * 0.1 : this.floor * 0.9998 + rms * 0.0002;
-    if (this.floor < 0.0004) this.floor = 0.0004;
+const models = new WeakMap(); // AudioContext -> Promise<{ make(ctx) }>
 
-    const open = rms > Math.max(this.floor * 3.2, 0.006);
-    if (open) this.hold = sampleRate * 0.35;
-    else this.hold -= n;
-    const target = this.hold > 0 ? 1 : 0.02; // ~ -34 dB when closed: quiet, not dead
-
-    for (let c = 0; c < out.length; c++) {
-      const src = inp[c] || ch0;
-      const dst = out[c];
-      let g = this.g;
-      for (let i = 0; i < n; i++) {
-        g += (target - g) * (target > g ? 0.012 : 0.0006); // fast attack, smooth release
-        dst[i] = src[i] * g;
+function loadModel(ctx) {
+  if (!models.has(ctx)) {
+    const p = (async () => {
+      try {
+        const [bin] = await Promise.all([loadGtcrn({ url: gtcrnWasm }), ctx.audioWorklet.addModule(gtcrnWorklet)]);
+        return { name: 'gtcrn', make: (c) => new GtcrnWorkletNode(c, { maxChannels: 1, wasmBinary: bin }) };
+      } catch (e) {
+        console.warn('[noise] GTCRN unavailable, using RNNoise', e);
+        const [bin] = await Promise.all([
+          loadRnnoise({ url: rnnoiseWasm, simdUrl: rnnoiseSimdWasm }),
+          ctx.audioWorklet.addModule(rnnoiseWorklet),
+        ]);
+        return { name: 'rnnoise', make: (c) => new RnnoiseWorkletNode(c, { maxChannels: 1, wasmBinary: bin }) };
       }
-      if (c === out.length - 1) this.g = g;
-    }
-    return true;
+    })();
+    models.set(ctx, p);
+    p.catch(() => models.delete(ctx));
   }
-}
-registerProcessor('openroom-gate', OpenroomGate);
-`;
-
-const loaded = new WeakMap();
-function loadWorklet(ctx) {
-  if (!loaded.has(ctx)) {
-    const url = URL.createObjectURL(new Blob([GATE_SRC], { type: 'application/javascript' }));
-    loaded.set(
-      ctx,
-      ctx.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url)),
-    );
-  }
-  return loaded.get(ctx);
+  return models.get(ctx);
 }
 
-/** Returns { track, stop } – a cleaned-up copy of the raw mic track. */
+/** Start downloading the model early (e.g. in the lobby) so Strong mode starts instantly. */
+export function preloadNoiseModel() {
+  try {
+    const ctx = audioCtx();
+    if (ctx.audioWorklet && ctx.sampleRate === 48000) loadModel(ctx).catch(() => {});
+  } catch {
+    /* no audio */
+  }
+}
+
+/** Returns { track, stop, model } – a cleaned-up copy of the raw mic track. */
 export async function createNoiseProcessor(raw) {
   const ctx = audioCtx();
-  if (!ctx.audioWorklet) return { track: raw, stop: () => raw.stop() };
-  await loadWorklet(ctx);
+  if (!ctx.audioWorklet || ctx.sampleRate !== 48000) throw new Error('AI noise removal needs a 48 kHz AudioWorklet');
+  const model = await loadModel(ctx);
 
   const src = ctx.createMediaStreamSource(new MediaStream([raw]));
   const hp = ctx.createBiquadFilter();
   hp.type = 'highpass';
-  hp.frequency.value = 90;
+  hp.frequency.value = 80;
   hp.Q.value = 0.7;
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.frequency.value = 7600;
-  lp.Q.value = 0.7;
-  const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -28;
-  comp.knee.value = 18;
-  comp.ratio.value = 3;
-  comp.attack.value = 0.005;
-  comp.release.value = 0.2;
-  const gate = new AudioWorkletNode(ctx, 'openroom-gate', { channelCount: 1, channelCountMode: 'explicit' });
+  const ai = model.make(ctx);
+  // Evens out loud and quiet speech without pumping.
+  const level = ctx.createDynamicsCompressor();
+  level.threshold.value = -30;
+  level.knee.value = 20;
+  level.ratio.value = 2.5;
+  level.attack.value = 0.008;
+  level.release.value = 0.25;
+  const makeup = ctx.createGain();
+  makeup.gain.value = 1.4;
+  // Catches sudden peaks so nothing clips.
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -3;
+  limiter.knee.value = 0;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.001;
+  limiter.release.value = 0.1;
   const dest = ctx.createMediaStreamDestination();
   dest.channelCount = 1;
 
-  src.connect(hp).connect(lp).connect(comp).connect(gate).connect(dest);
+  src.connect(hp).connect(ai).connect(level).connect(makeup).connect(limiter).connect(dest);
   const track = dest.stream.getAudioTracks()[0];
+  if ('contentHint' in track) track.contentHint = 'speech';
 
   return {
     track,
+    model: model.name,
     stop: () => {
       try {
         src.disconnect();
-        gate.disconnect();
+        ai.disconnect();
+        ai.destroy?.();
+        limiter.disconnect();
       } catch {
         /* already disconnected */
       }

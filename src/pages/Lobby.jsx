@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { EllipsisVertical, Mic, MicOff, MonitorUp, Settings, Video, VideoOff, X } from 'lucide-react';
+import { EllipsisVertical, LogOut, Mic, MicOff, MonitorUp, Settings, UserRound, Video, VideoOff, X } from 'lucide-react';
 import { Avatar, Logo, MenuItem, Popover, TrackVideo } from '../components/ui';
 import { DevicePill, SettingsDialog } from '../components/Devices';
 import { useTrackLevel } from '../hooks/misc';
@@ -21,6 +21,7 @@ export default function Lobby({ code, media, name, setName, peek, connected, lin
   const navigate = useNavigate();
   const auth = useAuthUser();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editName, setEditName] = useState(!getStoredName() && !auth.isSignedIn);
   const [tip, setTip] = useState(null); // 'mic' | 'cam'
@@ -69,13 +70,29 @@ export default function Lobby({ code, media, name, setName, peek, connected, lin
           <Logo size={36} />
         </button>
         {auth.isSignedIn ? (
-          <button className="lobby-user" onClick={auth.openProfile} title="Manage account">
-            <span>
-              {auth.user.name}
-              <small>{auth.user.email}</small>
-            </span>
-            <Avatar name={auth.user.name} src={auth.user.imageUrl} size={34} />
-          </button>
+          <div className="pill-wrap">
+            <button
+              className="lobby-user"
+              onClick={() => setAccountOpen((open) => !open)}
+              aria-label="Your account"
+              aria-expanded={accountOpen}
+              title="Your account"
+            >
+              <span>
+                {auth.user.name}
+                <small>{auth.user.email}</small>
+              </span>
+              <Avatar name={auth.user.name} src={auth.user.imageUrl} size={34} />
+            </button>
+            <Popover open={accountOpen} onClose={() => setAccountOpen(false)} placement="bottom-end">
+              <MenuItem icon={UserRound} onClick={() => (setAccountOpen(false), auth.openProfile())}>
+                Manage account
+              </MenuItem>
+              <MenuItem icon={LogOut} onClick={() => (setAccountOpen(false), auth.signOut())}>
+                Sign out
+              </MenuItem>
+            </Popover>
+          </div>
         ) : (
           <div className="lobby-user">
             {name.trim() && !editName && <span>{name}</span>}

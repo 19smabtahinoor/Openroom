@@ -3,7 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 let sharedCtx = null;
 export function audioCtx() {
   if (!sharedCtx) {
-    sharedCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    // 48 kHz: what microphones and WebRTC use, and what the AI noise model needs.
+    try {
+      sharedCtx = new AC({ sampleRate: 48000, latencyHint: 'interactive' });
+    } catch {
+      sharedCtx = new AC();
+    }
     // Browsers start audio contexts suspended until the user interacts.
     const wake = () => sharedCtx.state === 'suspended' && sharedCtx.resume().catch(() => {});
     ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, wake, { capture: true }));

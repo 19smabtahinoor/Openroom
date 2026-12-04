@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { WifiOff } from 'lucide-react';
+import { Circle, Disc, WifiOff } from 'lucide-react';
 import { Mesh } from '../lib/mesh';
 import { chime, copyText, getClientId, meetingLink } from '../lib/utils';
 import { captionsSupported, useSpeechCaptions, useTrackLevel, useWakeLock } from '../hooks/misc';
@@ -8,6 +8,8 @@ import { Stage } from '../components/Stage';
 import ControlBar from '../components/ControlBar';
 import { ChatPanel, HostPanel, InfoPanel, PeoplePanel } from '../components/Panels';
 import { SettingsDialog } from '../components/Devices';
+import { MiniWindow, miniWindowSupported, openMiniWindow } from '../components/MiniWindow';
+import { canPickFile, recordingSupported, startRecording } from '../lib/recorder';
 
 const toMap = (list) => Object.fromEntries(list.map((p) => [p.id, p]));
 const REMOTE_SPEAKING = 0.02;
@@ -47,6 +49,10 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   const [online, setOnline] = useState(true);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+  const [pipWin, setPipWin] = useState(null);
+  const [rec, setRec] = useState(null); // active recording
+  const [recOpen, setRecOpen] = useState(false);
+  const [saveToFile, setSaveToFile] = useState(true);
   const { toasts, push, dismiss } = useToasts();
   const meshRef = useRef(null);
   const isHost = hostId === selfId;
@@ -58,11 +64,12 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
     hand,
     presenting: !!screenTrack,
     cc: ccOn,
+    rec: !!rec,
   };
 
   // Always-current values for socket handlers registered once.
   const latest = useRef({});
-  latest.current = { panel, peers, selfId, hostId, media, settings, screenTrack, waiting, myState, onLeave, name, avatar, getToken };
+  latest.current = { panel, peers, selfId, hostId, media, settings, screenTrack, waiting, myState, onLeave, name, avatar, getToken, streams };
 
   useWakeLock(true);
 
@@ -147,6 +154,8 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
         }
         const prev = L().peers[id];
         if (prev && patch.hand && !prev.hand) push({ icon: '✋', text: `${prev.name} raised a hand`, timeout: 5000 });
+        if (prev && patch.rec && !prev.rec) push({ icon: <Circle size={14} fill="#ea4335" color="#ea4335" />, text: `${prev.name} started recording this meeting`, timeout: 8000 });
+        if (prev && patch.rec === false && prev.rec) push({ text: `${prev.name} stopped recording`, timeout: 4000 });
         setPeers((m) => (m[id] ? { ...m, [id]: { ...m[id], ...patch } } : m));
       },
       'host:changed': ({ hostId: h }) => {
@@ -403,6 +412,74 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
     else onLeave('left');
   };
 
+  /* ------------------------------------------------- mini window (PiP) */
+
+  const pipRef = useRef(null);
+  pipRef.current = pipWin;
+  const openPip = useCallback(async () => {
+    if (!miniWindowSupported() || pipRef.current) return;
+    try {
+      const w = await openMiniWindow();
+      w.addEventListener('pagehide', () => setPipWin(null), { once: true });
+      setPipWin(w);
+    } catch (e) {
+      console.warn('[pip]', e);
+    }
+  }, []);
+  // Close it when leaving the meeting.
+  useEffect(() => () => pipRef.current?.close(), []);
+  // Chrome can open it on its own when you switch tabs during a call.
+  useEffect(() => {
+    if (!miniWindowSupported() || !navigator.mediaSession?.setActionHandler) return;
+    try {
+      navigator.mediaSession.setActionHandler('enterpictureinpicture', openPip);
+    } catch {
+      return;
+    }
+    return () => {
+      try {
+        navigator.mediaSession.setActionHandler('enterpictureinpicture', null);
+      } catch {
+        /* not supported */
+      }
+    };
+  }, [openPip]);
+
+  /* ------------------------------------------------------------ recording */
+
+  const recRef = useRef(null);
+  recRef.current = rec;
+  const voiceTracks = () => [
+    latest.current.media.audioTrack,
+    ...Object.values(latest.current.streams || {}).flatMap((s) => s?.getAudioTracks() || []),
+  ];
+  const beginRecording = async () => {
+    setRecOpen(false);
+    try {
+      const r = await startRecording({
+        code,
+        saveToFile,
+        audioTracks: voiceTracks(),
+        onStop: ({ savedAs }) => {
+          setRec(null);
+          push(savedAs === 'file' ? 'Recording saved to your computer' : 'Recording downloaded to your computer');
+        },
+      });
+      setRec(r);
+      push({ icon: <Circle size={14} fill="#ea4335" color="#ea4335" />, text: 'Recording started. Everyone in the call can see it.', timeout: 5000 });
+    } catch (e) {
+      if (e?.name !== 'AbortError' && e?.name !== 'NotAllowedError') push(`Couldn't start recording: ${e?.message || 'unknown error'}`);
+    }
+  };
+  const stopRecording = () => recRef.current?.stop();
+  // Keep everyone's voice in the recording as people come and go.
+  useEffect(() => {
+    rec?.setAudioTracks(voiceTracks());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rec, streams, media.audioTrack]);
+  // Leaving the meeting finishes and saves the recording.
+  useEffect(() => () => recRef.current?.stop(), []);
+
   /* ------------------------------------------------------------ shortcuts */
 
   useEffect(() => {
@@ -457,6 +534,7 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
     audio: media.micOn,
     video: !!(screenTrack || media.videoTrack),
     presenting: !!screenTrack,
+    rec: !!rec,
     hand,
     videoTrack: screenTrack || media.videoTrack,
     level: localLevel,
@@ -578,6 +656,13 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
         onFullscreen={toggleFullscreen}
         onCopy={copyLink}
         onSettings={() => setSettingsOpen(true)}
+        pipSupported={miniWindowSupported()}
+        pipOpen={!!pipWin}
+        onPip={() => (pipWin ? pipWin.close() : openPip())}
+        recSupported={recordingSupported()}
+        recording={rec}
+        othersRecording={remoteTiles.filter((p) => p.rec).map((p) => p.name)}
+        onRecord={() => (rec ? stopRecording() : setRecOpen(true))}
         onLeaveClick={onLeaveClick}
         leaveOpen={leaveOpen}
         onLeaveClose={() => setLeaveOpen(false)}
@@ -610,6 +695,71 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
       </Dialog>
 
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} media={media} dark />
+
+      <Dialog open={recOpen} onClose={() => setRecOpen(false)} title="Record this meeting" dark>
+        <div className="rec-dialog">
+          <p>
+            The recording is saved on this computer. Nothing is uploaded. Everyone in the call will see that you're
+            recording, so ask for their permission first.
+          </p>
+          {canPickFile() && (
+            <div className="rec-options" role="radiogroup" aria-label="How to save">
+              <label className={`rec-option ${saveToFile ? 'active' : ''}`}>
+                <input type="radio" name="rec-save" checked={saveToFile} onChange={() => setSaveToFile(true)} />
+                <span>
+                  <strong>Save to a file as it records</strong>
+                  <small>Choose where to save it first. Best for long meetings.</small>
+                </span>
+              </label>
+              <label className={`rec-option ${!saveToFile ? 'active' : ''}`}>
+                <input type="radio" name="rec-save" checked={!saveToFile} onChange={() => setSaveToFile(false)} />
+                <span>
+                  <strong>Download when I stop</strong>
+                  <small>Good for short recordings.</small>
+                </span>
+              </label>
+            </div>
+          )}
+          <p className="rec-tip">
+            <Disc size={16} /> Next, choose <strong>This tab</strong> to record the meeting as you see it, or pick another
+            tab, window or screen.
+          </p>
+          <div className="dialog-actions">
+            <button className="btn-text" onClick={() => setRecOpen(false)}>
+              Cancel
+            </button>
+            <button className="rec-start" onClick={beginRecording}>
+              <Circle size={12} fill="currentColor" /> Start recording
+            </button>
+          </div>
+        </div>
+      </Dialog>
+
+      {pipWin && (
+        <MiniWindow
+          win={pipWin}
+          code={code}
+          tiles={tiles}
+          activeSpeaker={activeSpeaker}
+          pinnedId={pinnedId}
+          hostId={hostId}
+          recording={!!rec || remoteTiles.some((p) => p.rec)}
+          c={{
+            micOn: media.micOn,
+            camOn: media.camOn,
+            canUseMic,
+            canUseCam,
+            presenting: !!screenTrack,
+            hand,
+            onToggleMic: toggleMic,
+            onToggleCam: toggleCam,
+            onStartShare: startShare,
+            onStopShare: stopShare,
+            onToggleHand: () => setHand((h) => !h),
+            onLeave: () => onLeave('left'),
+          }}
+        />
+      )}
       <Toasts toasts={toasts} dismiss={dismiss} dark />
     </div>
   );

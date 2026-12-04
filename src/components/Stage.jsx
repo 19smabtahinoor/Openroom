@@ -69,6 +69,11 @@ export function Tile({ p, pinned, onPin, canPin, className = '', style, isHost }
         </div>
       )}
 
+      {p.rec && (
+        <span className="tile-rec" title="Recording">
+          <i /> REC
+        </span>
+      )}
       {p.hand && (
         <span className="tile-hand" title="Hand raised">
           <Hand size={16} />

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { Logo } from '../components/ui';
+import { SiteFooter } from '../components/SiteFooter';
 import '@fontsource-variable/bricolage-grotesque';
 
 // Fill in to show a contact address on both pages.
@@ -68,12 +69,7 @@ function LegalLayout({ title, intro, sections }) {
         </div>
       </main>
 
-      <footer className="hx-foot">
-        <Logo size={20} dark withText={false} />
-        <span>Openroom</span>
-        <Link to="/privacy">Privacy</Link>
-        <Link to="/terms">Terms</Link>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

@@ -133,10 +133,26 @@ export class Mesh {
     for (const p of this.peers.values()) p.senders[kind]?.replaceTrack(track || null).catch(() => {});
   }
 
-  /** Lower per-connection video bitrate as the mesh grows to keep uplink sane. */
+  /**
+   * Voice first: audio gets a generous Opus bitrate and high network priority,
+   * so it stays clear even when video has to back off. Video bitrate drops as
+   * the mesh grows to keep everyone's uplink sane.
+   */
   applyBitrate() {
     const n = Math.max(1, this.peers.size);
     const max = n <= 2 ? 1_500_000 : n <= 4 ? 800_000 : n <= 8 ? 450_000 : 250_000;
+    for (const p of this.peers.values()) {
+      const a = p.senders.audio;
+      if (a) {
+        const ap = a.getParameters();
+        if (ap.encodings?.length) {
+          ap.encodings[0].maxBitrate = 64_000;
+          ap.encodings[0].priority = 'high';
+          ap.encodings[0].networkPriority = 'high';
+          a.setParameters(ap).catch(() => {});
+        }
+      }
+    }
     for (const p of this.peers.values()) {
       const s = p.senders.video;
       if (!s) continue;

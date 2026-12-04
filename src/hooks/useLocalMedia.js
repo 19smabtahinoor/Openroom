@@ -5,17 +5,17 @@ import { createNoiseProcessor } from '../lib/noise';
 const PREFS = 'openroom.prefs';
 const savePref = (patch) => writeJSON(PREFS, { ...readJSON(PREFS, {}), ...patch });
 
-export const DEFAULT_AUDIO = { noise: 'standard', echo: true, agc: true };
+export const DEFAULT_AUDIO = { noise: 'strong', echo: true, agc: true };
 
 function audioConstraints(o) {
   const c = {
     echoCancellation: o.echo,
-    noiseSuppression: o.noise !== 'off',
+    // Strong mode replaces the browser's suppression with the AI model.
+    noiseSuppression: o.noise === 'standard',
     autoGainControl: o.agc,
     channelCount: 1,
+    sampleRate: 48000,
   };
-  // Newer Chromium builds expose an ML voice-isolation mode; ignored elsewhere.
-  if (o.noise === 'strong') c.voiceIsolation = true;
   return c;
 }
 const VIDEO = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
@@ -100,11 +100,14 @@ export function useLocalMedia() {
         const raw = await getTrack('audio', deviceId, r.audioOpts);
         let t = raw;
         let stop = () => raw.stop();
+        if ('contentHint' in raw) raw.contentHint = 'speech';
         if (r.audioOpts.noise === 'strong') {
           try {
             ({ track: t, stop } = await createNoiseProcessor(raw));
           } catch (e) {
-            console.warn('[noise] falling back to standard suppression', e);
+            // No AI model here: fall back to the browser's own suppression.
+            console.warn('[noise] AI noise removal unavailable, using standard suppression', e);
+            raw.applyConstraints?.(audioConstraints({ ...r.audioOpts, noise: 'standard' })).catch(() => {});
           }
         }
         if (tok !== r.aTok) {

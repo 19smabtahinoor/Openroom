@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   AudioLines,
   CalendarDays,
@@ -34,6 +34,7 @@ import {
 } from '../lib/utils';
 import { useAuthUser } from '../lib/auth';
 import { GoogleIcon } from '../components/GoogleIcon';
+import { SiteFooter } from '../components/SiteFooter';
 import '@fontsource-variable/bricolage-grotesque/standard.css';
 
 const DAY = 86400000;
@@ -269,17 +270,35 @@ export default function Home() {
                   const e = new Date(m.end);
                   const live = now >= s && now <= e;
                   const past = now > e;
+                  const minsAway = Math.round((s - now) / 60000);
+                  const soon = !live && !past && minsAway <= 60;
+                  const progress = live ? Math.min(1, (now - s) / Math.max(1, e - s)) : 0;
                   return (
-                    <li key={m.id} className={`hx-row ${live ? 'live' : ''} ${past ? 'past' : ''}`}>
+                    <li key={m.id} className={`hx-row ${live ? 'is-live' : ''} ${past ? 'is-past' : ''}`}>
                       <div className="hx-time">
-                        <strong>{formatTime(s)}</strong>
-                        <span>to {formatTime(e)}</span>
+                        {live ? (
+                          <strong className="hx-now">
+                            <i aria-hidden="true" /> Now
+                          </strong>
+                        ) : (
+                          <strong>{formatTime(s)}</strong>
+                        )}
+                        <span>
+                          {live ? `until ${formatTime(e)}` : soon ? `in ${Math.max(1, minsAway)} min` : `to ${formatTime(e)}`}
+                        </span>
                       </div>
                       <div className="hx-row-main">
-                        <strong>
-                          {m.title} {live && <em className="hx-live">Now</em>}
-                        </strong>
-                        <span>{shortLink(m.code)}</span>
+                        <strong>{m.title}</strong>
+                        {live ? (
+                          <div className="hx-progress">
+                            <span className="hx-progress-track" aria-hidden="true">
+                              <span style={{ width: `${progress * 100}%` }} />
+                            </span>
+                            <span>{startedAgo(now - s)}</span>
+                          </div>
+                        ) : (
+                          <span>{shortLink(m.code)}</span>
+                        )}
                       </div>
                       <button className="hx-icon sm" aria-label={`Copy link for ${m.title}`} onClick={() => copy(m.code)}>
                         <Copy size={16} />
@@ -288,7 +307,7 @@ export default function Home() {
                         <Trash2 size={16} />
                       </button>
                       <button className="hx-join-sm" onClick={() => navigate(`/${m.code}`)}>
-                        Join
+                        {live ? 'Join now' : 'Join'}
                       </button>
                     </li>
                   );
@@ -335,12 +354,7 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="hx-foot">
-        <Logo size={20} dark withText={false} />
-        <span>Openroom</span>
-        <RouterLink to="/privacy">Privacy</RouterLink>
-        <RouterLink to="/terms">Terms</RouterLink>
-      </footer>
+      <SiteFooter />
 
       <Dialog open={!!laterCode} onClose={() => setLaterCode(null)} title="Your meeting link" dark>
         <p className="muted">Share this link with the people you want to meet. It works whenever you're ready.</p>
@@ -396,6 +410,15 @@ export default function Home() {
       <Toasts toasts={toasts} dismiss={dismiss} />
     </div>
   );
+}
+
+function startedAgo(ms) {
+  const mins = Math.floor(ms / 60000);
+  if (mins < 1) return 'Started just now';
+  if (mins < 60) return `Started ${mins} min ago`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `Started ${h} hr${m ? ` ${m} min` : ''} ago`;
 }
 
 function timeAgo(at, now) {
