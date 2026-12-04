@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   AudioLines,
@@ -341,6 +341,8 @@ export default function Home() {
       <footer className="hx-foot">
         <Logo size={20} dark withText={false} />
         <span>Openroom · built for long conversations</span>
+        <RouterLink to="/privacy">Privacy</RouterLink>
+        <RouterLink to="/terms">Terms</RouterLink>
       </footer>
 
       <Dialog open={!!laterCode} onClose={() => setLaterCode(null)} title="Your meeting link" dark>
