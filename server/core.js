@@ -19,7 +19,9 @@ import crypto from 'node:crypto';
 import { createClerkClient, verifyToken } from '@clerk/backend';
 import { createStore } from './store.js';
 
-export const SOCKET_PATH = '/api/socket/socket.io';
+// Exactly the Vercel Function's route (api/socket.js), with no trailing slash:
+// Vercel serves a function only at its own path, not paths below it.
+export const SOCKET_PATH = '/api/socket';
 
 const ROOM_TTL = 48 * 3600; // seconds; refreshed while the meeting is in use
 const EMPTY_TTL = 5 * 60; // keep an empty room's settings briefly so people can rejoin
@@ -180,6 +182,7 @@ function pruneStale(room, seen, fx) {
 export async function attachSignaling(httpServer, { rotateAfter = 0 } = {}) {
   const io = new Server(httpServer, {
     path: SOCKET_PATH,
+    addTrailingSlash: false,
     pingInterval: 20000,
     pingTimeout: 30000,
     maxHttpBufferSize: 1e6,

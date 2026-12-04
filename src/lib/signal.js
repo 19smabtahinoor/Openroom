@@ -1,7 +1,7 @@
 import { io } from 'socket.io-client';
 import { SIGNAL_URL } from './config';
 
-const PATH = '/api/socket/socket.io';
+const PATH = '/api/socket'; // must match server/core.js
 const HEARTBEAT_MS = 20_000;
 
 /**
@@ -36,7 +36,7 @@ export class Signal {
   }
 
   _open() {
-    const opts = { path: PATH, transports: ['websocket'], reconnectionDelayMax: 5000 };
+    const opts = { path: PATH, addTrailingSlash: false, transports: ['websocket'], reconnectionDelayMax: 5000 };
     const s = SIGNAL_URL ? io(SIGNAL_URL, opts) : io(opts);
     s.on('m', (env) => this._deliver(env));
     s.on('connect', () => this._onConnect(s));
