@@ -27,10 +27,9 @@ Audio and video go straight between participants over WebRTC. The server only in
 - If the AI filter fails, or the browser hasn't allowed audio processing yet, your plain mic is sent instead, so you're never silent
 - A warning when your mic picks up no sound at all, the usual sign of a muted mic or the wrong input device
 
-**Openroom Pro** (৳249 a month)
+**Whiteboard and AI notes** (free for now; see [Openroom Pro](#openroom-pro))
 - A shared whiteboard: pen, highlighter, lines, arrows, shapes, text and an eraser, with undo and redo. Everyone sees strokes as they're drawn, people who join later see the whole board, and it downloads as a PNG
 - AI meeting notes: once turned on (everyone is told), each browser transcribes its own speaker, and Google Gemini turns the transcript into a summary with key points, decisions, action items and open questions. Copy it or download it as Markdown
-- One Pro member in a meeting is enough: they open the board or turn on notes, and everyone in the call can use them
 
 **Host controls**
 - Turn quick access on or off (people knock, and the host admits or denies them)
@@ -115,7 +114,8 @@ Copy [.env.example](.env.example) to `.env.local` for local development; it is g
 | `VITE_SIGNAL_URL` | build | Only if the site and the meeting server are hosted separately: the meeting server's HTTPS address |
 | `GEMINI_API_KEY` | server | AI meeting summaries, from [Google AI Studio](https://aistudio.google.com/apikey). Without it, notes still record the transcript but can't summarize it |
 | `GEMINI_MODEL` | server | Gemini model for summaries. Defaults to `gemini-3.5-flash` |
-| `PRO_FOR_EVERYONE` | server | Self-hosting: set to `true` to give every participant Pro |
+| `PRO_PAYWALL` | server | Set to `true` to make the whiteboard and AI notes Pro-only. Off by default: they're free for everyone |
+| `VITE_PRO_PAYWALL` | build | Set to `true` together with `PRO_PAYWALL` to show Pro and pricing on the website |
 | `PORT` | server | Port for `npm start`. Defaults to 3001 |
 | `ROTATE_MS` | server | Self-hosting only: hand each connection over to a fresh one after this many milliseconds. Off by default; Vercel uses 240000 |
 
@@ -123,13 +123,15 @@ Server-side secrets are never sent to the browser. TURN credentials are requeste
 
 ## Openroom Pro
 
+**The paywall is off for now:** everyone can open the whiteboard, turn on AI notes and write summaries, and the website doesn't mention Pro or pricing. To start charging, set `PRO_PAYWALL=true` and `VITE_PRO_PAYWALL=true` in Vercel and redeploy. Then only Pro members can open the board, turn on notes or write summaries (one Pro member in a meeting is enough for everyone in it), and the home page shows the Pricing section.
+
 Pro is sold through [SupportKori](https://www.supportkori.com/smabtahinoor/extras/openroom-1-month-pro-oudp), outside the app, so you switch it on by hand after each payment:
 
 1. Find the buyer's account in the Clerk dashboard (Users, search by the email they gave with the payment).
 2. Under **Metadata → Public**, set `{ "proUntil": "2027-01-31" }`: Pro through that date. Use `{ "pro": true }` for an account that never expires.
 3. The buyer rejoins their meeting. The server reads the date when someone joins, so it can't be changed from the browser.
 
-Pro unlocks opening the whiteboard, turning on AI notes, and writing summaries. Each summary is one Gemini API call. An hour of conversation is roughly 10,000–15,000 words (about 20,000 tokens); see [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) for what that costs on your model. On Gemini's free tier, Google may use prompts to improve its products, so turn on billing for the key before launch: meeting transcripts are private conversations.
+Each summary is one Gemini API call. An hour of conversation is roughly 10,000–15,000 words (about 20,000 tokens); see [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) for what that costs on your model. On Gemini's free tier, Google may use prompts to improve its products, so turn on billing for the key before launch: meeting transcripts are private conversations.
 
 ## Calls across networks
 

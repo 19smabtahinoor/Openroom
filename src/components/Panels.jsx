@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Avatar, MenuItem, Popover, Switch } from './ui';
 import { formatTime, meetingLink } from '../lib/utils';
+import { PAYWALL } from '../lib/pro';
 
 export function Panel({ title, onClose, children }) {
   return (
@@ -320,8 +321,8 @@ export function HostPanel({ settings, onChange, onClose, onEnd }) {
         {row('reactions', 'Send reactions')}
         {row('mic', 'Turn on their microphone')}
         {row('video', 'Turn on their video')}
-        {row('whiteboard', 'Draw on the whiteboard', 'A Pro member opens it; this lets everyone draw')}
-        {row('notes', 'Turn AI notes on or off', 'Starting notes needs a Pro member')}
+        {row('whiteboard', 'Open and draw on the whiteboard', PAYWALL ? 'A Pro member opens it; this lets everyone draw' : undefined)}
+        {row('notes', 'Turn AI notes on or off', PAYWALL ? 'Starting notes needs a Pro member' : undefined)}
         <hr />
         <button className="btn-danger" onClick={onEnd}>
           End meeting for everyone

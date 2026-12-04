@@ -40,7 +40,7 @@ import { GoogleIcon } from '../components/GoogleIcon';
 import { SiteFooter } from '../components/SiteFooter';
 import { Features, Pricing } from '../components/HomeSections';
 import { ProBadge } from '../components/Pro';
-import { PRO_URL } from '../lib/pro';
+import { PAYWALL, PRO_URL } from '../lib/pro';
 import '@fontsource-variable/bricolage-grotesque/standard.css';
 
 const DAY = 86400000;
@@ -120,7 +120,7 @@ export default function Home() {
         <div className="hx-nav-right">
           <nav className="hx-navlinks" aria-label="On this page">
             <a href="#features">Features</a>
-            <a href="#pricing">Pricing</a>
+            {PAYWALL && <a href="#pricing">Pricing</a>}
           </nav>
           <button className="hx-icon" aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => setHelpOpen(true)}>
             <CircleHelp size={20} />
@@ -135,13 +135,14 @@ export default function Home() {
                   <Avatar name={auth.user.name} src={auth.user.imageUrl} size={52} />
                   <strong>{auth.user.name}</strong>
                   <span>{auth.user.email}</span>
-                  {isPro ? (
-                    <ProBadge className="hx-account-pro" />
-                  ) : (
-                    <a className="hx-account-upgrade" href={PRO_URL} target="_blank" rel="noreferrer">
-                      <Sparkles size={14} /> Get Openroom Pro
-                    </a>
-                  )}
+                  {PAYWALL &&
+                    (isPro ? (
+                      <ProBadge className="hx-account-pro" />
+                    ) : (
+                      <a className="hx-account-upgrade" href={PRO_URL} target="_blank" rel="noreferrer">
+                        <Sparkles size={14} /> Get Openroom Pro
+                      </a>
+                    ))}
                 </div>
                 <MenuItem icon={UserRound} onClick={() => (setAcctOpen(false), auth.openProfile())}>
                   Manage account
@@ -225,7 +226,13 @@ export default function Home() {
               <li>
                 <PenLine size={16} />
                 <span>
-                  Whiteboard and AI meeting notes with <a href="#pricing">Pro</a>
+                  {PAYWALL ? (
+                    <>
+                      Whiteboard and AI meeting notes with <a href="#pricing">Pro</a>
+                    </>
+                  ) : (
+                    'Shared whiteboard and AI meeting notes'
+                  )}
                 </span>
               </li>
             </ul>
@@ -382,7 +389,7 @@ export default function Home() {
         </section>
 
         <Features />
-        <Pricing onStart={instant} proUntil={proUntil} signedIn={auth.isSignedIn} />
+        {PAYWALL && <Pricing onStart={instant} proUntil={proUntil} signedIn={auth.isSignedIn} />}
       </main>
 
       <SiteFooter />

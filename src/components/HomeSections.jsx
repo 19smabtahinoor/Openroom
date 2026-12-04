@@ -1,5 +1,5 @@
 import { AudioLines, Check, Clock, ExternalLink, FileText, Lock, MonitorUp, PenLine } from 'lucide-react';
-import { PRO_PERIOD, PRO_PRICE, PRO_URL } from '../lib/pro';
+import { PAYWALL, PRO_PERIOD, PRO_PRICE, PRO_URL } from '../lib/pro';
 import { ProBadge } from './Pro';
 
 const FEATURES = [
@@ -26,7 +26,7 @@ export function Features() {
             </span>
             <h3>
               {f.title}
-              {f.pro && <ProBadge />}
+              {f.pro && PAYWALL && <ProBadge />}
             </h3>
             <p>{f.text}</p>
           </li>

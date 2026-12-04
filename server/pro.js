@@ -7,8 +7,10 @@
  *   { "pro": true }                Pro with no end date
  * The server reads it when someone joins a meeting, so it can't be faked.
  *
- * Self-hosting? Set PRO_FOR_EVERYONE=true to give every participant Pro.
+ * The paywall is off for now: everyone gets the whiteboard and AI notes. Set
+ * PRO_PAYWALL=true (and VITE_PRO_PAYWALL=true for the website) to require Pro.
  */
+export const paywall = () => process.env.PRO_PAYWALL === 'true';
 
 /** When Pro ends for a Clerk user's public metadata: ms, 'forever', or 0. */
 export function proUntil(meta) {
@@ -20,4 +22,4 @@ export function proUntil(meta) {
 }
 
 export const isPro = (p) =>
-  !!p && (process.env.PRO_FOR_EVERYONE === 'true' || p.proUntil === 'forever' || Number(p.proUntil) > Date.now());
+  !!p && (!paywall() || p.proUntil === 'forever' || Number(p.proUntil) > Date.now());

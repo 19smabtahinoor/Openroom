@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Logo } from '../components/ui';
 import { SiteFooter } from '../components/SiteFooter';
 import '@fontsource-variable/bricolage-grotesque';
+import { PAYWALL } from '../lib/pro';
 
 // Fill in to show a contact address on both pages.
 const CONTACT_EMAIL = '';
@@ -114,17 +115,17 @@ export function Privacy() {
             everyone, including people who join later, sees the same board. It's deleted with the meeting room.
           </p>
           <p>
-            <strong>AI notes.</strong> When a Pro member turns on AI notes, everyone in the call is told. While notes are
+            <strong>AI notes.</strong> When someone turns on AI notes, everyone in the call is told. While notes are
             on, each participant's browser turns their own speech into text, and those sentences are stored with the
             meeting, with the speaker's name, as a transcript that everyone in the call can read. When someone asks for a
             summary, the transcript is sent to Google, whose Gemini model writes it. The transcript and summary are
             deleted with the meeting room.
           </p>
-          <p>
+          {PAYWALL && (<p>
             <strong>Openroom Pro.</strong> Pro is bought through SupportKori, which handles the payment; we don't receive
             your card or mobile-wallet details. We use the email address you give with your payment to switch Pro on for
             your Openroom account, and we store the date your Pro ends with your account at Clerk.
-          </p>
+          </p>)}
           <p>
             <strong>Usage totals.</strong> We keep running totals of how many meetings have been held, how long they
             lasted, how much time people have spent in them together, and how many people are in meetings right now.
@@ -204,9 +205,11 @@ export function Privacy() {
               </a>
               .
             </li>
-            <li>
-              <strong>SupportKori</strong> processes payments for Openroom Pro.
-            </li>
+            {PAYWALL && (
+              <li>
+                <strong>SupportKori</strong> processes payments for Openroom Pro.
+              </li>
+            )}
             <li>
               <strong>Vercel</strong> hosts the website and the server that relays signaling and chat, and{' '}
               <strong>Upstash</strong> provides the short-lived data store that holds meeting state while a meeting is
@@ -305,7 +308,17 @@ export function Terms() {
         </>
       ),
     },
-    {
+    !PAYWALL && {
+      id: 'ai',
+      title: 'AI notes',
+      body: (
+        <p>
+          AI notes are written by an AI model from automatic speech recognition, so they can contain mistakes or leave
+          things out. Check anything important before you rely on it.
+        </p>
+      ),
+    },
+    PAYWALL && {
       id: 'pro',
       title: 'Openroom Pro',
       body: (
@@ -381,7 +394,7 @@ export function Terms() {
       title: 'Third-party services',
       body: (
         <p>
-          Sign-in is provided by Clerk and Google, payments for Pro by SupportKori, and AI summaries by Google Gemini. Their
+          Sign-in is provided by Clerk and Google, {PAYWALL && 'payments for Pro by SupportKori, '}and AI summaries by Google Gemini. Their
           own terms apply to those services. We aren't responsible for
           third-party services or websites linked from Openroom.
         </p>
@@ -422,7 +435,7 @@ export function Terms() {
         </p>
       ),
     },
-  ];
+  ].filter(Boolean);
   return (
     <LegalLayout
       title="Terms of Service"
