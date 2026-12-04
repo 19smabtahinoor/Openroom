@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight,
   AudioLines,
   CalendarDays,
   CalendarPlus,
@@ -10,10 +9,9 @@ import {
   ChevronRight,
   CircleHelp,
   Copy,
-  History,
+  Keyboard,
   Link,
   LogOut,
-  Mic,
   MonitorUp,
   Plus,
   ShieldCheck,
@@ -36,7 +34,7 @@ import {
 } from '../lib/utils';
 import { useAuthUser } from '../lib/auth';
 import { GoogleIcon } from '../components/GoogleIcon';
-import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource-variable/bricolage-grotesque/standard.css';
 
 const DAY = 86400000;
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -110,9 +108,6 @@ export default function Home() {
       <header className="hx-nav">
         <Logo size={34} dark />
         <div className="hx-nav-right">
-          <span className="hx-clock">
-            {formatTime(now)} <i /> {now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
-          </span>
           <button className="hx-icon" aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => setHelpOpen(true)}>
             <CircleHelp size={20} />
           </button>
@@ -150,17 +145,15 @@ export default function Home() {
       <main className="hx-main">
         <section className="hx-hero">
           <div className="hx-copy">
-            <span className="hx-chip">
-              <i /> No time limits · free forever
-            </span>
-            <h1>
-              Meetings that end
-              <br />
-              <em>when you do.</em>
-            </h1>
+            {greetingName && (
+              <p className="hx-hello">
+                {greeting}, {greetingName}
+              </p>
+            )}
+            <h1>Meetings that end when you do.</h1>
             <p className="hx-lede">
-              {greetingName ? `${greeting}, ${greetingName}. ` : ''}
-              Video calls right in your browser, with no downloads and no 60-minute cutoff. Talk for as long as you need.
+              Video calls in your browser, with nothing to install and no 60-minute cutoff. Stay in the room for as long
+              as the conversation needs.
             </p>
 
             <div className="hx-actions">
@@ -185,64 +178,35 @@ export default function Home() {
               </div>
 
               <form className="hx-join" onSubmit={join}>
+                <Keyboard size={18} aria-hidden="true" />
                 <input
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   placeholder="Enter a code or link"
                   aria-label="Enter a code or link"
                 />
-                <button type="submit" disabled={!code.trim()} aria-label="Join meeting">
-                  Join <ArrowRight size={16} />
+                <button type="submit" disabled={!code.trim()}>
+                  Join
                 </button>
               </form>
             </div>
 
             <ul className="hx-points">
               <li>
-                <ShieldCheck size={16} /> Peer-to-peer video
+                <ShieldCheck size={16} /> Video goes straight between you, not through our servers
               </li>
               <li>
-                <AudioLines size={16} /> Noise cancellation
+                <AudioLines size={16} /> Noise cancellation for busy rooms
               </li>
               <li>
-                <MonitorUp size={16} /> Screen sharing &amp; chat
+                <MonitorUp size={16} /> Screen sharing, chat and captions
               </li>
             </ul>
           </div>
 
-          <RoomPreview now={now} />
-        </section>
-
-        <section className="hx-grid">
-          <div className="hx-card">
-            <div className="hx-card-head">
-              <div className="hx-card-title">
-                <CalendarDays size={18} />
-                <h2>{sameDay(day, now) ? 'Today' : day.toLocaleDateString([], { weekday: 'long' })}</h2>
-                <span>{day.toLocaleDateString([], { month: 'long', day: 'numeric' })}</span>
-                <button className="hx-icon sm" aria-label="Pick a date" onClick={() => dateRef.current?.showPicker?.()}>
-                  <ChevronDown size={16} />
-                </button>
-                <input
-                  ref={dateRef}
-                  type="date"
-                  className="hidden-date"
-                  value={toDateInput(day)}
-                  onChange={(e) => {
-                    if (!e.target.value) return;
-                    const [y, m, d] = e.target.value.split('-').map(Number);
-                    const nd = new Date(y, m - 1, d);
-                    setDay(nd);
-                    setWeekStart(startOfWeek(nd));
-                  }}
-                />
-              </div>
-              <button className="hx-ghost" onClick={openSchedule}>
-                <Plus size={16} /> Schedule
-              </button>
-            </div>
-
-            <div className="hx-week">
+          <div className="hx-day-panel">
+            <DayDial now={now} day={day} meetings={dayMeetings} onJoin={(c) => navigate(`/${c}`)} />
+            <div className="hx-week" role="group" aria-label="Choose a day">
               <button className="hx-icon sm" aria-label="Previous week" onClick={() => setWeekStart(new Date(weekStart.getTime() - 7 * DAY))}>
                 <ChevronLeft size={18} />
               </button>
@@ -250,6 +214,8 @@ export default function Home() {
                 <button
                   key={d.toISOString()}
                   className={`hx-day ${sameDay(d, day) ? 'on' : ''} ${sameDay(d, now) ? 'today' : ''}`}
+                  aria-pressed={sameDay(d, day)}
+                  aria-label={d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
                   onClick={() => setDay(d)}
                 >
                   <small>{d.toLocaleDateString([], { weekday: 'narrow' })}</small>
@@ -261,29 +227,64 @@ export default function Home() {
                 <ChevronRight size={18} />
               </button>
             </div>
+          </div>
+        </section>
+
+        <section className="hx-lower">
+          <div className="hx-agenda">
+            <div className="hx-sec-head">
+              <h2>
+                {sameDay(day, now) ? 'Today' : day.toLocaleDateString([], { weekday: 'long' })}
+                <span>{day.toLocaleDateString([], { month: 'long', day: 'numeric' })}</span>
+              </h2>
+              <div className="hx-sec-tools">
+                <button className="hx-icon sm" aria-label="Pick a date" title="Pick a date" onClick={() => dateRef.current?.showPicker?.()}>
+                  <CalendarDays size={17} />
+                </button>
+                <input
+                  ref={dateRef}
+                  type="date"
+                  className="hidden-date"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  value={toDateInput(day)}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    const [y, m, d] = e.target.value.split('-').map(Number);
+                    const nd = new Date(y, m - 1, d);
+                    setDay(nd);
+                    setWeekStart(startOfWeek(nd));
+                  }}
+                />
+                <button className="hx-ghost" onClick={openSchedule}>
+                  <Plus size={16} /> Schedule
+                </button>
+              </div>
+            </div>
 
             {dayMeetings.length ? (
-              <ul className="hx-list">
+              <ul className="hx-rows">
                 {dayMeetings.map((m) => {
                   const s = new Date(m.start);
                   const e = new Date(m.end);
                   const live = now >= s && now <= e;
+                  const past = now > e;
                   return (
-                    <li key={m.id} className="hx-item">
+                    <li key={m.id} className={`hx-row ${live ? 'live' : ''} ${past ? 'past' : ''}`}>
                       <div className="hx-time">
                         <strong>{formatTime(s)}</strong>
-                        <span>{formatTime(e)}</span>
+                        <span>to {formatTime(e)}</span>
                       </div>
-                      <div className="hx-item-main">
+                      <div className="hx-row-main">
                         <strong>
-                          {m.title} {live && <em className="hx-live">Live</em>}
+                          {m.title} {live && <em className="hx-live">Now</em>}
                         </strong>
                         <span>{shortLink(m.code)}</span>
                       </div>
-                      <button className="hx-icon sm" aria-label="Copy link" onClick={() => copy(m.code)}>
+                      <button className="hx-icon sm" aria-label={`Copy link for ${m.title}`} onClick={() => copy(m.code)}>
                         <Copy size={16} />
                       </button>
-                      <button className="hx-icon sm" aria-label="Delete meeting" onClick={() => saveSchedule(schedule.filter((x) => x.id !== m.id))}>
+                      <button className="hx-icon sm" aria-label={`Delete ${m.title}`} onClick={() => saveSchedule(schedule.filter((x) => x.id !== m.id))}>
                         <Trash2 size={16} />
                       </button>
                       <button className="hx-join-sm" onClick={() => navigate(`/${m.code}`)}>
@@ -295,30 +296,28 @@ export default function Home() {
               </ul>
             ) : (
               <div className="hx-empty">
-                <CalendarDays size={26} />
-                <strong>Nothing scheduled</strong>
-                <span>Enjoy the free time, or plan a call ahead.</span>
+                <p>Nothing planned for this day.</p>
+                <button className="hx-link" onClick={openSchedule}>
+                  Schedule a meeting
+                </button>
               </div>
             )}
           </div>
 
-          <div className="hx-card">
-            <div className="hx-card-head">
-              <div className="hx-card-title">
-                <History size={18} />
-                <h2>Recent rooms</h2>
-              </div>
+          <div className="hx-recent">
+            <div className="hx-sec-head">
+              <h2>Recent rooms</h2>
             </div>
             {recent.length ? (
-              <ul className="hx-list">
+              <ul className="hx-rows">
                 {recent.map((r) => (
-                  <li key={r.code} className="hx-item">
+                  <li key={r.code} className="hx-row">
                     <span className="hx-room-dot" style={{ '--h': [...r.code].reduce((a, c) => a + c.charCodeAt(0), 0) % 360 }} />
-                    <div className="hx-item-main">
+                    <div className="hx-row-main">
                       <strong>{r.code}</strong>
-                      <span>{new Date(r.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                      <span>{timeAgo(r.at, now)}</span>
                     </div>
-                    <button className="hx-icon sm" aria-label="Copy link" onClick={() => copy(r.code)}>
+                    <button className="hx-icon sm" aria-label={`Copy link for ${r.code}`} onClick={() => copy(r.code)}>
                       <Copy size={16} />
                     </button>
                     <button className="hx-join-sm" onClick={() => navigate(`/${r.code}`)}>
@@ -329,9 +328,7 @@ export default function Home() {
               </ul>
             ) : (
               <div className="hx-empty">
-                <History size={26} />
-                <strong>No rooms yet</strong>
-                <span>Meetings you join will show up here.</span>
+                <p>Rooms you join will show up here.</p>
               </div>
             )}
           </div>
@@ -340,7 +337,7 @@ export default function Home() {
 
       <footer className="hx-foot">
         <Logo size={20} dark withText={false} />
-        <span>Openroom · built for long conversations</span>
+        <span>Openroom</span>
         <RouterLink to="/privacy">Privacy</RouterLink>
         <RouterLink to="/terms">Terms</RouterLink>
       </footer>
@@ -355,7 +352,7 @@ export default function Home() {
         </div>
         <div className="dialog-actions">
           <button className="hx-ghost" onClick={() => navigate(`/${laterCode}`)}>
-            Join now <ArrowRight size={16} />
+            Join now
           </button>
         </div>
       </Dialog>
@@ -401,55 +398,139 @@ export default function Home() {
   );
 }
 
-/** Decorative live-call preview. Its timer keeps climbing to make the point: no cutoff. */
-function RoomPreview({ now }) {
-  const start = useRef(Date.now() - (6 * 3600 + 12 * 60 + 7) * 1000).current;
-  const secs = Math.max(0, Math.floor((now.getTime() - start) / 1000));
-  const hh = Math.floor(secs / 3600);
-  const mm = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
-  const ss = String(secs % 60).padStart(2, '0');
-  const people = [
-    { n: 'Nadia', h: 262 },
-    { n: 'Rafi', h: 28, talking: true },
-    { n: 'Tanvir', h: 168 },
-    { n: 'Mim', h: 330 },
+function timeAgo(at, now) {
+  const mins = Math.round((now.getTime() - at) / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} hr ago`;
+  const days = Math.round(hrs / 24);
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days} days ago`;
+  return new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+/*
+ * The day as a 24-hour ring: midnight at the bottom, noon at the top, so the
+ * daylight half is the upper arc. Scheduled meetings sit on the ring and the
+ * lit track shows how much of today has passed.
+ */
+const C = 220;
+const RING = 168;
+const hourPoint = (h, r) => {
+  const a = (h / 24) * Math.PI * 2 + Math.PI / 2;
+  return [C + r * Math.cos(a), C + r * Math.sin(a)];
+};
+const arcPath = (h1, h2, r) => {
+  const span = Math.min(Math.max(h2 - h1, 0.05), 23.99);
+  const [x1, y1] = hourPoint(h1, r);
+  const [x2, y2] = hourPoint(h1 + span, r);
+  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${span > 12 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+};
+const timeParts = (d) => {
+  const parts = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(d);
+  return {
+    main: parts.filter((p) => p.type !== 'dayPeriod').map((p) => p.value).join('').trim(),
+    period: parts.find((p) => p.type === 'dayPeriod')?.value || '',
+  };
+};
+
+function DayDial({ now, day, meetings, onJoin }) {
+  const isToday = sameDay(day, now);
+  const dayStart = startOfDay(day).getTime();
+  const toH = (t) => Math.min(24, Math.max(0, (t - dayStart) / 3600000));
+  const nowH = toH(now.getTime());
+  const [mx, my] = hourPoint(nowH, RING);
+  const live = isToday ? meetings.find((m) => now >= new Date(m.start) && now <= new Date(m.end)) : null;
+  const next = isToday ? meetings.find((m) => new Date(m.start) > now) : null;
+  const t = timeParts(now);
+
+  const labels = [
+    [0, 'Midnight'],
+    [6, '6 AM'],
+    [12, 'Noon'],
+    [18, '6 PM'],
   ];
+
+  let status;
+  if (!isToday) {
+    status = (
+      <>
+        <strong className="hx-dial-big sm">{day.toLocaleDateString([], { weekday: 'short' })}</strong>
+        <span>{meetings.length ? `${meetings.length} meeting${meetings.length > 1 ? 's' : ''} planned` : 'Nothing planned'}</span>
+      </>
+    );
+  } else {
+    status = (
+      <>
+        <strong className="hx-dial-big">
+          {t.main}
+          {t.period && <small>{t.period}</small>}
+        </strong>
+        {live ? (
+          <button className="hx-dial-join" onClick={() => onJoin(live.code)}>
+            Join {live.title}
+          </button>
+        ) : next ? (
+          <span>
+            Next: {next.title}, {formatTime(new Date(next.start))}
+          </span>
+        ) : (
+          <span>The rest of today is open</span>
+        )}
+      </>
+    );
+  }
+
   return (
-    <div className="hx-preview" aria-hidden="true">
-      <div className="hx-preview-top">
-        <span className="hx-rec">
-          <i /> Live · {hh}:{mm}:{ss}
-        </span>
-        <span className="hx-preview-code">wkd-plan-room</span>
-      </div>
-      <div className="hx-tiles">
-        {people.map((p) => (
-          <div key={p.n} className={`hx-tile ${p.talking ? 'talking' : ''}`} style={{ '--h': p.h }}>
-            <span className="hx-tile-face">{p.n[0]}</span>
-            <span className="hx-tile-name">
-              {p.talking && <AudioLines size={12} />} {p.n}
-            </span>
-          </div>
-        ))}
-      </div>
-      <div className="hx-preview-bar">
-        <span>
-          <Mic size={15} />
-        </span>
-        <span>
-          <Video size={15} />
-        </span>
-        <span>
-          <MonitorUp size={15} />
-        </span>
-        <span className="end" />
-      </div>
-      <div className="hx-float hx-float-a">
-        <span>🎉</span> Still going strong
-      </div>
-      <div className="hx-float hx-float-b">
-        <ShieldCheck size={14} /> No time limit
-      </div>
+    <div className="hx-dial">
+      <svg viewBox="0 0 440 440" role="img" aria-label={`Your day: ${meetings.length} scheduled meeting${meetings.length === 1 ? '' : 's'}`}>
+        <defs>
+          <radialGradient id="hx-dial-face" cx="50%" cy="42%" r="60%">
+            <stop offset="0%" stopColor="#1d2539" />
+            <stop offset="100%" stopColor="#121827" />
+          </radialGradient>
+        </defs>
+        <circle cx={C} cy={C} r={RING + 30} fill="url(#hx-dial-face)" />
+        {/* daylight and night halves */}
+        <path d={arcPath(6, 18, RING + 30)} className="hx-dial-sky day" />
+        <path d={arcPath(18, 30, RING + 30)} className="hx-dial-sky night" />
+        <circle cx={C} cy={C} r={RING} className="hx-dial-track" />
+        {Array.from({ length: 24 }, (_, h) => {
+          const major = h % 6 === 0;
+          const [x1, y1] = hourPoint(h, RING + 16);
+          const [x2, y2] = hourPoint(h, RING + (major ? 26 : 21));
+          return <line key={h} x1={x1} y1={y1} x2={x2} y2={y2} className={`hx-dial-tick ${major ? 'major' : ''}`} />;
+        })}
+        {labels.map(([h, l]) => {
+          const [x, y] = hourPoint(h, RING - 34);
+          return (
+            <text key={h} x={x} y={y} className="hx-dial-label" textAnchor="middle" dominantBaseline="middle">
+              {l}
+            </text>
+          );
+        })}
+        {isToday && <path d={arcPath(0, nowH, RING)} className="hx-dial-elapsed" pathLength="1" />}
+        {meetings.map((m) => {
+          const s = toH(new Date(m.start).getTime());
+          const e = toH(new Date(m.end).getTime());
+          const done = isToday && new Date(m.end) < now;
+          return (
+            <path key={m.id} d={arcPath(s, e, RING)} className={`hx-dial-meeting ${done ? 'done' : ''}`}>
+              <title>
+                {m.title}, {formatTime(new Date(m.start))} to {formatTime(new Date(m.end))}
+              </title>
+            </path>
+          );
+        })}
+        {isToday && (
+          <g className="hx-dial-now">
+            <circle cx={mx} cy={my} r="15" className="halo" />
+            <circle cx={mx} cy={my} r="8" className="dot" />
+          </g>
+        )}
+      </svg>
+      <div className="hx-dial-center">{status}</div>
     </div>
   );
 }
