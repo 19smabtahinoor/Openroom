@@ -1,21 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  ArrowRight,
+  AudioLines,
   CalendarDays,
+  CalendarPlus,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
-  Clock,
   Copy,
   History,
-  LogOut,
-  UserRound,
-  Infinity as InfinityIcon,
-  Keyboard,
   Link,
+  LogOut,
+  Mic,
+  MonitorUp,
   Plus,
-  Settings,
+  ShieldCheck,
   Trash2,
+  UserRound,
   Video,
 } from 'lucide-react';
 import { Avatar, Dialog, Logo, MenuItem, Popover, Toasts, useToasts } from '../components/ui';
@@ -33,36 +36,39 @@ import {
 } from '../lib/utils';
 import { useAuthUser } from '../lib/auth';
 import { GoogleIcon } from '../components/GoogleIcon';
+import '@fontsource-variable/bricolage-grotesque';
 
 const DAY = 86400000;
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const startOfWeek = (d) => new Date(startOfDay(d).getTime() - d.getDay() * DAY);
 const sameDay = (a, b) => startOfDay(a).getTime() === startOfDay(b).getTime();
-const toDateInput = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const toDateInput = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const shortLink = (code) => meetingLink(code).replace(/^https?:\/\//, '');
 
 export default function Home() {
   const navigate = useNavigate();
   const auth = useAuthUser();
-  const [acctOpen, setAcctOpen] = useState(false);
-  const now = useClock(10000);
+  const now = useClock(1000);
   const { toasts, push, dismiss } = useToasts();
   const [code, setCode] = useState('');
   const [newOpen, setNewOpen] = useState(false);
-  const [newOpen2, setNewOpen2] = useState(false);
+  const [acctOpen, setAcctOpen] = useState(false);
   const [laterCode, setLaterCode] = useState(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [nameOpen, setNameOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [name, setName] = useState(getStoredName());
-  const [tab, setTab] = useState('meetings');
   const [day, setDay] = useState(() => startOfDay(new Date()));
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
   const [schedule, setSchedule] = useState(() => readJSON('openroom.schedule', []));
-  const recent = useMemo(() => readJSON('openroom.recent', []), []);
+  const recent = useMemo(() => readJSON('openroom.recent', []).slice(0, 6), []);
   const dateRef = useRef(null);
 
   useEffect(() => {
-    document.title = 'Openroom';
+    document.title = 'Openroom: meetings without time limits';
+    document.documentElement.classList.add('theme-dark');
+    return () => document.documentElement.classList.remove('theme-dark');
   }, []);
 
   const parsed = parseCode(code);
@@ -71,92 +77,54 @@ export default function Home() {
     if (parsed) navigate(`/${parsed}`);
     else push({ text: 'Check your meeting code. Codes look like abc-defg-hij.' });
   };
-
   const instant = () => navigate(`/${generateCode()}`);
   const later = () => {
     setNewOpen(false);
-    setNewOpen2(false);
     setLaterCode(generateCode());
   };
   const openSchedule = () => {
     setNewOpen(false);
-    setNewOpen2(false);
     setScheduleOpen(true);
   };
-
   const saveSchedule = (list) => {
     setSchedule(list);
     writeJSON('openroom.schedule', list);
   };
-
-  const days = Array.from({ length: 7 }, (_, i) => new Date(weekStart.getTime() + i * DAY));
-  const todays = schedule
-    .filter((m) => sameDay(new Date(m.start), day))
-    .sort((a, b) => new Date(a.start) - new Date(b.start));
-  const isToday = sameDay(day, now);
-
   const copy = async (c) => {
     await copyText(meetingLink(c));
     push('Meeting link copied');
   };
 
-  const NewMenu = ({ open, setOpen }) => (
-    <Popover open={open} onClose={() => setOpen(false)} placement="bottom" className="new-menu">
-      <MenuItem icon={Link} onClick={later}>
-        Create a meeting for later
-      </MenuItem>
-      <MenuItem icon={Plus} onClick={instant}>
-        Start an instant meeting
-      </MenuItem>
-      <MenuItem icon={CalendarDays} onClick={openSchedule}>
-        Schedule a meeting
-      </MenuItem>
-    </Popover>
-  );
+  const days = Array.from({ length: 7 }, (_, i) => new Date(weekStart.getTime() + i * DAY));
+  const dayMeetings = schedule
+    .filter((m) => sameDay(new Date(m.start), day))
+    .sort((a, b) => new Date(a.start) - new Date(b.start));
+  const greetingName = auth.user?.name?.split(' ')[0] || name.split(' ')[0];
+  const hour = now.getHours();
+  const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
   return (
-    <div className="home">
-      <header className="home-top">
-        <Logo size={38} />
-        <form className="join-box" onSubmit={join}>
-          <Keyboard size={22} className="join-icon" />
-          <input
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="Enter a code or link"
-            aria-label="Enter a code or link"
-          />
-          <button type="submit" className="join-btn" disabled={!code.trim()}>
-            Join
-          </button>
-        </form>
-        <div className="pill-wrap">
-          <button className="new-btn" onClick={() => setNewOpen((o) => !o)}>
-            <Video size={20} /> New
-          </button>
-          <NewMenu open={newOpen} setOpen={setNewOpen} />
-        </div>
-        <div className="home-top-right">
-          <span className="home-clock">
-            {formatTime(now)} • {now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
+    <div className="hx">
+      <div className="hx-glow" aria-hidden="true" />
+
+      <header className="hx-nav">
+        <Logo size={34} dark />
+        <div className="hx-nav-right">
+          <span className="hx-clock">
+            {formatTime(now)} <i /> {now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
           </span>
-          <button className="icon-btn" aria-label="Help" onClick={() => setHelpOpen(true)}>
-            <CircleHelp size={22} />
+          <button className="hx-icon" aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => setHelpOpen(true)}>
+            <CircleHelp size={20} />
           </button>
-          {!auth.isSignedIn && (
-            <button className="icon-btn" aria-label="Your name" title="Change your display name" onClick={() => setNameOpen(true)}>
-              <Settings size={22} />
-            </button>
-          )}
           {auth.isSignedIn ? (
             <div className="pill-wrap">
-              <button className="avatar-btn" onClick={() => setAcctOpen((o) => !o)} aria-label="Your account">
+              <button className="hx-avatar" onClick={() => setAcctOpen((o) => !o)} aria-label="Your account">
                 <Avatar name={auth.user.name} src={auth.user.imageUrl} size={34} />
               </button>
-              <Popover open={acctOpen} onClose={() => setAcctOpen(false)} placement="bottom-end" className="account-menu">
-                <div className="account-head">
-                  <Avatar name={auth.user.name} src={auth.user.imageUrl} size={56} />
-                  <strong>Hi, {auth.user.name.split(' ')[0]}!</strong>
+              <Popover open={acctOpen} onClose={() => setAcctOpen(false)} placement="bottom-end" className="dark hx-account">
+                <div className="hx-account-head">
+                  <Avatar name={auth.user.name} src={auth.user.imageUrl} size={52} />
+                  <strong>{auth.user.name}</strong>
                   <span>{auth.user.email}</span>
                 </div>
                 <MenuItem icon={UserRound} onClick={() => (setAcctOpen(false), auth.openProfile())}>
@@ -168,189 +136,224 @@ export default function Home() {
               </Popover>
             </div>
           ) : auth.enabled ? (
-            <button className="signin-btn" onClick={auth.signInWithGoogle}>
-              <GoogleIcon /> Sign in
+            <button className="hx-signin" onClick={auth.signInWithGoogle}>
+              <GoogleIcon size={18} /> Sign in
             </button>
           ) : (
-            <button className="avatar-btn" onClick={() => setNameOpen(true)} aria-label="Your name">
+            <button className="hx-avatar" onClick={() => setNameOpen(true)} aria-label="Your name" title="Change your display name">
               <Avatar name={name || 'Guest'} size={34} />
             </button>
           )}
         </div>
       </header>
 
-      <div className="home-body">
-        <nav className="home-rail">
-          <button className={tab === 'meetings' ? 'active' : ''} onClick={() => setTab('meetings')}>
-            <span className="rail-icon">
-              <CalendarDays size={22} />
+      <main className="hx-main">
+        <section className="hx-hero">
+          <div className="hx-copy">
+            <span className="hx-chip">
+              <i /> No time limits · free forever
             </span>
-            Meetings
-          </button>
-          <button className={tab === 'recent' ? 'active' : ''} onClick={() => setTab('recent')}>
-            <span className="rail-icon">
-              <History size={22} />
-            </span>
-            Recent
-          </button>
-        </nav>
+            <h1>
+              Meetings that end
+              <br />
+              <em>when you do.</em>
+            </h1>
+            <p className="hx-lede">
+              {greetingName ? `${greeting}, ${greetingName}. ` : ''}
+              Video calls right in your browser, with no downloads and no 60-minute cutoff. Talk for as long as you need.
+            </p>
 
-        <main className="home-main">
-          {tab === 'meetings' ? (
-            <>
-              <div className="day-row">
-                <div className="day-title">
-                  <h1>{day.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</h1>
-                  <button className="icon-btn" aria-label="Pick a date" onClick={() => dateRef.current?.showPicker?.()}>
-                    <CalendarDays size={22} />
-                  </button>
-                  <input
-                    ref={dateRef}
-                    type="date"
-                    className="hidden-date"
-                    value={toDateInput(day)}
-                    onChange={(e) => {
-                      if (!e.target.value) return;
-                      const [y, m, d] = e.target.value.split('-').map(Number);
-                      const nd = new Date(y, m - 1, d);
-                      setDay(nd);
-                      setWeekStart(startOfWeek(nd));
-                    }}
-                  />
-                </div>
-                <div className="week">
-                  <button className="icon-btn" aria-label="Previous week" onClick={() => setWeekStart(new Date(weekStart.getTime() - 7 * DAY))}>
-                    <ChevronLeft size={22} />
-                  </button>
-                  {days.map((d) => (
-                    <button
-                      key={d.toISOString()}
-                      className={`week-day ${sameDay(d, day) ? 'selected' : ''} ${sameDay(d, now) ? 'today' : ''}`}
-                      onClick={() => setDay(d)}
-                    >
-                      <small>{d.toLocaleDateString([], { weekday: 'short' }).toUpperCase()}</small>
-                      <span>{d.getDate()}</span>
-                      {schedule.some((m) => sameDay(new Date(m.start), d)) && <i className="dot" />}
-                    </button>
-                  ))}
-                  <button className="icon-btn" aria-label="Next week" onClick={() => setWeekStart(new Date(weekStart.getTime() + 7 * DAY))}>
-                    <ChevronRight size={22} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="banner">
-                <span className="banner-icon">
-                  <InfinityIcon size={22} />
-                </span>
-                <div>
-                  <strong>No time limits, ever</strong>
-                  <span>Openroom meetings run as long as you like, whether that's two people or a whole group, all day.</span>
-                </div>
-                <button className="btn-text" onClick={instant}>
-                  Start now
+            <div className="hx-actions">
+              <div className="hx-split pill-wrap">
+                <button className="hx-primary" onClick={instant}>
+                  <Video size={20} /> Start a meeting
                 </button>
+                <button className="hx-primary-more" onClick={() => setNewOpen((o) => !o)} aria-label="More ways to start">
+                  <ChevronDown size={20} />
+                </button>
+                <Popover open={newOpen} onClose={() => setNewOpen(false)} placement="bottom" className="dark hx-newmenu">
+                  <MenuItem icon={Plus} onClick={instant}>
+                    Start an instant meeting
+                  </MenuItem>
+                  <MenuItem icon={Link} onClick={later}>
+                    Create a link for later
+                  </MenuItem>
+                  <MenuItem icon={CalendarPlus} onClick={openSchedule}>
+                    Schedule a meeting
+                  </MenuItem>
+                </Popover>
               </div>
 
-              {todays.length ? (
-                <ul className="meeting-list">
-                  {todays.map((m) => {
-                    const s = new Date(m.start);
-                    const e = new Date(m.end);
-                    const live = now >= s && now <= e;
-                    return (
-                      <li key={m.id} className="meeting-card">
-                        <div className="meeting-time">
-                          <Clock size={18} />
-                          {formatTime(s)} – {formatTime(e)}
-                          {live && <span className="live">Now</span>}
-                        </div>
-                        <div className="meeting-info">
-                          <strong>{m.title}</strong>
-                          <span>{meetingLink(m.code).replace(/^https?:\/\//, '')}</span>
-                        </div>
-                        <div className="meeting-actions">
-                          <button className="icon-btn" aria-label="Copy link" onClick={() => copy(m.code)}>
-                            <Copy size={20} />
-                          </button>
-                          <button
-                            className="icon-btn"
-                            aria-label="Delete meeting"
-                            onClick={() => saveSchedule(schedule.filter((x) => x.id !== m.id))}
-                          >
-                            <Trash2 size={20} />
-                          </button>
-                          <button className="btn-primary sm" onClick={() => navigate(`/${m.code}`)}>
-                            Join
-                          </button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <div className="empty">
-                  <EmptyArt />
-                  <h2>{isToday ? 'No meetings scheduled for today' : 'No meetings scheduled'}</h2>
-                  <p>Schedule a meeting or enjoy the free time</p>
-                  <div className="pill-wrap">
-                    <button className="new-btn big" onClick={() => setNewOpen2((o) => !o)}>
-                      <Video size={20} /> New
-                    </button>
-                    <NewMenu open={newOpen2} setOpen={setNewOpen2} />
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <section className="recent">
-              <h1>Recent meetings</h1>
-              {recent.length ? (
-                <ul className="meeting-list">
-                  {recent.map((r) => (
-                    <li key={r.code} className="meeting-card">
-                      <div className="meeting-time">
-                        <History size={18} />
-                        {new Date(r.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
-                      </div>
-                      <div className="meeting-info">
-                        <strong>{r.code}</strong>
-                        <span>{meetingLink(r.code).replace(/^https?:\/\//, '')}</span>
-                      </div>
-                      <div className="meeting-actions">
-                        <button className="icon-btn" aria-label="Copy link" onClick={() => copy(r.code)}>
-                          <Copy size={20} />
-                        </button>
-                        <button className="btn-primary sm" onClick={() => navigate(`/${r.code}`)}>
-                          Rejoin
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="empty">
-                  <EmptyArt />
-                  <h2>No recent meetings</h2>
-                  <p>Meetings you join will show up here</p>
-                </div>
-              )}
-            </section>
-          )}
-        </main>
-      </div>
+              <form className="hx-join" onSubmit={join}>
+                <input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="Enter a code or link"
+                  aria-label="Enter a code or link"
+                />
+                <button type="submit" disabled={!code.trim()} aria-label="Join meeting">
+                  Join <ArrowRight size={16} />
+                </button>
+              </form>
+            </div>
 
-      <Dialog open={!!laterCode} onClose={() => setLaterCode(null)} title="Here's your joining info">
-        <p className="muted">Send this link to people you want to meet with. Save it so you can use it later too.</p>
-        <div className="copy-row">
-          <span>{laterCode && meetingLink(laterCode).replace(/^https?:\/\//, '')}</span>
+            <ul className="hx-points">
+              <li>
+                <ShieldCheck size={16} /> Peer-to-peer video
+              </li>
+              <li>
+                <AudioLines size={16} /> Noise cancellation
+              </li>
+              <li>
+                <MonitorUp size={16} /> Screen sharing &amp; chat
+              </li>
+            </ul>
+          </div>
+
+          <RoomPreview now={now} />
+        </section>
+
+        <section className="hx-grid">
+          <div className="hx-card">
+            <div className="hx-card-head">
+              <div className="hx-card-title">
+                <CalendarDays size={18} />
+                <h2>{sameDay(day, now) ? 'Today' : day.toLocaleDateString([], { weekday: 'long' })}</h2>
+                <span>{day.toLocaleDateString([], { month: 'long', day: 'numeric' })}</span>
+                <button className="hx-icon sm" aria-label="Pick a date" onClick={() => dateRef.current?.showPicker?.()}>
+                  <ChevronDown size={16} />
+                </button>
+                <input
+                  ref={dateRef}
+                  type="date"
+                  className="hidden-date"
+                  value={toDateInput(day)}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    const [y, m, d] = e.target.value.split('-').map(Number);
+                    const nd = new Date(y, m - 1, d);
+                    setDay(nd);
+                    setWeekStart(startOfWeek(nd));
+                  }}
+                />
+              </div>
+              <button className="hx-ghost" onClick={openSchedule}>
+                <Plus size={16} /> Schedule
+              </button>
+            </div>
+
+            <div className="hx-week">
+              <button className="hx-icon sm" aria-label="Previous week" onClick={() => setWeekStart(new Date(weekStart.getTime() - 7 * DAY))}>
+                <ChevronLeft size={18} />
+              </button>
+              {days.map((d) => (
+                <button
+                  key={d.toISOString()}
+                  className={`hx-day ${sameDay(d, day) ? 'on' : ''} ${sameDay(d, now) ? 'today' : ''}`}
+                  onClick={() => setDay(d)}
+                >
+                  <small>{d.toLocaleDateString([], { weekday: 'narrow' })}</small>
+                  <span>{d.getDate()}</span>
+                  {schedule.some((m) => sameDay(new Date(m.start), d)) && <i />}
+                </button>
+              ))}
+              <button className="hx-icon sm" aria-label="Next week" onClick={() => setWeekStart(new Date(weekStart.getTime() + 7 * DAY))}>
+                <ChevronRight size={18} />
+              </button>
+            </div>
+
+            {dayMeetings.length ? (
+              <ul className="hx-list">
+                {dayMeetings.map((m) => {
+                  const s = new Date(m.start);
+                  const e = new Date(m.end);
+                  const live = now >= s && now <= e;
+                  return (
+                    <li key={m.id} className="hx-item">
+                      <div className="hx-time">
+                        <strong>{formatTime(s)}</strong>
+                        <span>{formatTime(e)}</span>
+                      </div>
+                      <div className="hx-item-main">
+                        <strong>
+                          {m.title} {live && <em className="hx-live">Live</em>}
+                        </strong>
+                        <span>{shortLink(m.code)}</span>
+                      </div>
+                      <button className="hx-icon sm" aria-label="Copy link" onClick={() => copy(m.code)}>
+                        <Copy size={16} />
+                      </button>
+                      <button className="hx-icon sm" aria-label="Delete meeting" onClick={() => saveSchedule(schedule.filter((x) => x.id !== m.id))}>
+                        <Trash2 size={16} />
+                      </button>
+                      <button className="hx-join-sm" onClick={() => navigate(`/${m.code}`)}>
+                        Join
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="hx-empty">
+                <CalendarDays size={26} />
+                <strong>Nothing scheduled</strong>
+                <span>Enjoy the free time, or plan a call ahead.</span>
+              </div>
+            )}
+          </div>
+
+          <div className="hx-card">
+            <div className="hx-card-head">
+              <div className="hx-card-title">
+                <History size={18} />
+                <h2>Recent rooms</h2>
+              </div>
+            </div>
+            {recent.length ? (
+              <ul className="hx-list">
+                {recent.map((r) => (
+                  <li key={r.code} className="hx-item">
+                    <span className="hx-room-dot" style={{ '--h': [...r.code].reduce((a, c) => a + c.charCodeAt(0), 0) % 360 }} />
+                    <div className="hx-item-main">
+                      <strong>{r.code}</strong>
+                      <span>{new Date(r.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                    </div>
+                    <button className="hx-icon sm" aria-label="Copy link" onClick={() => copy(r.code)}>
+                      <Copy size={16} />
+                    </button>
+                    <button className="hx-join-sm" onClick={() => navigate(`/${r.code}`)}>
+                      Rejoin
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="hx-empty">
+                <History size={26} />
+                <strong>No rooms yet</strong>
+                <span>Meetings you join will show up here.</span>
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+
+      <footer className="hx-foot">
+        <Logo size={20} dark withText={false} />
+        <span>Openroom · built for long conversations</span>
+      </footer>
+
+      <Dialog open={!!laterCode} onClose={() => setLaterCode(null)} title="Your meeting link" dark>
+        <p className="muted">Share this link with the people you want to meet. It works whenever you're ready.</p>
+        <div className="copy-row dark">
+          <span>{laterCode && shortLink(laterCode)}</span>
           <button className="icon-btn" aria-label="Copy link" onClick={() => copy(laterCode)}>
-            <Copy size={20} />
+            <Copy size={18} />
           </button>
         </div>
         <div className="dialog-actions">
-          <button className="btn-text" onClick={() => navigate(`/${laterCode}`)}>
-            Join now
+          <button className="hx-ghost" onClick={() => navigate(`/${laterCode}`)}>
+            Join now <ArrowRight size={16} />
           </button>
         </div>
       </Dialog>
@@ -380,7 +383,7 @@ export default function Home() {
         }}
       />
 
-      <Dialog open={helpOpen} onClose={() => setHelpOpen(false)} title="Keyboard shortcuts">
+      <Dialog open={helpOpen} onClose={() => setHelpOpen(false)} title="Keyboard shortcuts" dark>
         <ul className="shortcuts">
           <li><kbd>Ctrl</kbd> + <kbd>D</kbd> <span>Turn microphone on/off</span></li>
           <li><kbd>Ctrl</kbd> + <kbd>E</kbd> <span>Turn camera on/off</span></li>
@@ -392,6 +395,59 @@ export default function Home() {
       </Dialog>
 
       <Toasts toasts={toasts} dismiss={dismiss} />
+    </div>
+  );
+}
+
+/** Decorative live-call preview. Its timer keeps climbing to make the point: no cutoff. */
+function RoomPreview({ now }) {
+  const start = useRef(Date.now() - (6 * 3600 + 12 * 60 + 7) * 1000).current;
+  const secs = Math.max(0, Math.floor((now.getTime() - start) / 1000));
+  const hh = Math.floor(secs / 3600);
+  const mm = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
+  const ss = String(secs % 60).padStart(2, '0');
+  const people = [
+    { n: 'Nadia', h: 262 },
+    { n: 'Rafi', h: 28, talking: true },
+    { n: 'Tanvir', h: 168 },
+    { n: 'Mim', h: 330 },
+  ];
+  return (
+    <div className="hx-preview" aria-hidden="true">
+      <div className="hx-preview-top">
+        <span className="hx-rec">
+          <i /> Live · {hh}:{mm}:{ss}
+        </span>
+        <span className="hx-preview-code">wkd-plan-room</span>
+      </div>
+      <div className="hx-tiles">
+        {people.map((p) => (
+          <div key={p.n} className={`hx-tile ${p.talking ? 'talking' : ''}`} style={{ '--h': p.h }}>
+            <span className="hx-tile-face">{p.n[0]}</span>
+            <span className="hx-tile-name">
+              {p.talking && <AudioLines size={12} />} {p.n}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="hx-preview-bar">
+        <span>
+          <Mic size={15} />
+        </span>
+        <span>
+          <Video size={15} />
+        </span>
+        <span>
+          <MonitorUp size={15} />
+        </span>
+        <span className="end" />
+      </div>
+      <div className="hx-float hx-float-a">
+        <span>🎉</span> Still going strong
+      </div>
+      <div className="hx-float hx-float-b">
+        <ShieldCheck size={14} /> No time limit
+      </div>
     </div>
   );
 }
@@ -422,11 +478,17 @@ function ScheduleDialog({ open, day, onClose, onSave }) {
     const s = new Date(y, m - 1, d, sh, sm);
     let e = new Date(y, m - 1, d, eh, em);
     if (e <= s) e = new Date(e.getTime() + DAY);
-    onSave({ id: crypto.randomUUID(), title: title.trim() || 'Openroom meeting', code: generateCode(), start: s.toISOString(), end: e.toISOString() });
+    onSave({
+      id: crypto.randomUUID(),
+      title: title.trim() || 'Openroom meeting',
+      code: generateCode(),
+      start: s.toISOString(),
+      end: e.toISOString(),
+    });
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="Schedule a meeting">
+    <Dialog open={open} onClose={onClose} title="Schedule a meeting" dark>
       <form className="form" onSubmit={submit}>
         <label className="field">
           <span>Title</span>
@@ -446,12 +508,12 @@ function ScheduleDialog({ open, day, onClose, onSave }) {
             <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} required />
           </label>
         </div>
-        <p className="muted small">The end time is just for your calendar. The meeting itself never cuts off.</p>
+        <p className="muted small">The end time is only for your calendar. The meeting itself never cuts off.</p>
         <div className="dialog-actions">
-          <button type="button" className="btn-text" onClick={onClose}>
+          <button type="button" className="hx-ghost" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn-primary sm">
+          <button type="submit" className="hx-primary sm">
             Save
           </button>
         </div>
@@ -466,7 +528,7 @@ export function NameDialog({ open, name, onClose, onSave }) {
     if (open) setValue(name);
   }, [open, name]);
   return (
-    <Dialog open={open} onClose={onClose} title="Your name">
+    <Dialog open={open} onClose={onClose} title="Your name" dark>
       <form
         className="form"
         onSubmit={(e) => {
@@ -474,43 +536,20 @@ export function NameDialog({ open, name, onClose, onSave }) {
           if (value.trim()) onSave(value.trim());
         }}
       >
-        <p className="muted">This is how other people will see you in meetings.</p>
+        <p className="muted">This is how other people see you in meetings.</p>
         <label className="field">
           <span>Name</span>
           <input value={value} onChange={(e) => setValue(e.target.value)} maxLength={60} autoFocus />
         </label>
         <div className="dialog-actions">
-          <button type="button" className="btn-text" onClick={onClose}>
+          <button type="button" className="hx-ghost" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn-primary sm" disabled={!value.trim()}>
+          <button type="submit" className="hx-primary sm" disabled={!value.trim()}>
             Save
           </button>
         </div>
       </form>
     </Dialog>
-  );
-}
-
-function EmptyArt() {
-  return (
-    <svg className="empty-art" viewBox="0 0 320 180" aria-hidden="true">
-      <path d="M40 160h240" stroke="#202124" strokeWidth="2" strokeLinecap="round" />
-      <path d="M60 160c0-30 14-52 34-52s28 20 28 52z" fill="#c9dcff" stroke="#202124" strokeWidth="2" />
-      <rect x="132" y="112" width="44" height="40" rx="10" fill="url(#cup)" stroke="#202124" strokeWidth="2" />
-      <path d="M176 122c12 0 12 20 0 20" fill="none" stroke="#202124" strokeWidth="2" />
-      <path d="M146 104c-8-10 8-16 0-28M160 104c-8-10 8-16 0-28" fill="none" stroke="#202124" strokeWidth="2" strokeLinecap="round" />
-      <path d="M196 160l18-74h70l-18 74z" fill="#fff" stroke="#202124" strokeWidth="2" />
-      <rect x="220" y="104" width="34" height="24" rx="6" fill="#18b29a" opacity=".85" />
-      <path d="M254 110l10-6v24l-10-6z" fill="#4f8cff" />
-      <circle cx="268" cy="40" r="10" fill="#ffcf3d" />
-      <path d="M96 60c20-30 50-30 66-10s40 10 52-12" fill="none" stroke="#202124" strokeWidth="2" strokeLinecap="round" />
-      <defs>
-        <linearGradient id="cup" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ffe066" />
-          <stop offset="1" stopColor="#ff9ec7" />
-        </linearGradient>
-      </defs>
-    </svg>
   );
 }
