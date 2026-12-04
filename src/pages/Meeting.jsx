@@ -1,0 +1,611 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WifiOff } from 'lucide-react';
+import { Mesh } from '../lib/mesh';
+import { chime, copyText, getClientId, meetingLink } from '../lib/utils';
+import { captionsSupported, useSpeechCaptions, useTrackLevel, useWakeLock } from '../hooks/misc';
+import { Avatar, Dialog, RemoteAudio, Toasts, useToasts } from '../components/ui';
+import { Stage } from '../components/Stage';
+import ControlBar from '../components/ControlBar';
+import { ChatPanel, HostPanel, InfoPanel, PeoplePanel } from '../components/Panels';
+import { SettingsDialog } from '../components/Devices';
+
+const toMap = (list) => Object.fromEntries(list.map((p) => [p.id, p]));
+const REMOTE_SPEAKING = 0.02;
+const LOCAL_SPEAKING = 0.06;
+
+const LAYOUTS = [
+  { id: 'auto', title: 'Auto', sub: 'Let Openroom choose the layout' },
+  { id: 'tiled', title: 'Tiled', sub: 'Everyone in an equal grid' },
+  { id: 'spotlight', title: 'Spotlight', sub: 'Show only the active speaker or pinned person' },
+  { id: 'sidebar', title: 'Sidebar', sub: 'Active speaker large, everyone else on the side' },
+];
+
+export default function Meeting({ socket, code, join, media, name, avatar, iceServers, startPresenting, onLeave }) {
+  const [selfId, setSelfId] = useState(join.self.id);
+  const [peers, setPeers] = useState(() => toMap(join.peers));
+  const [hostId, setHostId] = useState(join.hostId);
+  const [settings, setSettings] = useState(join.settings);
+  const [messages, setMessages] = useState(join.messages || []);
+  const [waiting, setWaiting] = useState(join.waiting || []);
+  const [createdAt, setCreatedAt] = useState(join.createdAt);
+  const [streams, setStreams] = useState({});
+  const [conn, setConn] = useState({});
+  const [levels, setLevels] = useState({});
+  const [activeSpeaker, setActiveSpeaker] = useState(null);
+  const [panel, setPanel] = useState(null);
+  const [pinnedId, setPinnedId] = useState(null);
+  const [layout, setLayout] = useState('auto');
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [screenTrack, setScreenTrack] = useState(null);
+  const [hand, setHand] = useState(false);
+  const [ccOn, setCcOn] = useState(false);
+  const [captions, setCaptions] = useState({});
+  const [reactions, setReactions] = useState([]);
+  const [reactionsOpen, setReactionsOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const [online, setOnline] = useState(true);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+  const { toasts, push, dismiss } = useToasts();
+  const meshRef = useRef(null);
+  const isHost = hostId === selfId;
+  const localLevel = useTrackLevel(media.audioTrack, media.micOn);
+
+  const myState = {
+    audio: media.micOn,
+    video: media.camOn && !!media.videoTrack,
+    hand,
+    presenting: !!screenTrack,
+    cc: ccOn,
+  };
+
+  // Always-current values for socket handlers registered once.
+  const latest = useRef({});
+  latest.current = { panel, peers, selfId, hostId, media, settings, screenTrack, waiting, myState, onLeave, name, avatar };
+
+  useWakeLock(true);
+
+  /* ----------------------------------------------------------- connection */
+
+  const applyJoin = useCallback(
+    (data) => {
+      const mesh = meshRef.current;
+      mesh.reset();
+      setSelfId(data.self.id);
+      setPeers(toMap(data.peers));
+      setHostId(data.hostId);
+      setSettings(data.settings);
+      setMessages(data.messages || []);
+      setWaiting(data.waiting || []);
+      setCreatedAt(data.createdAt);
+      setConn({});
+      for (const p of data.peers) mesh.create(p.id, true);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const mesh = new Mesh(socket, iceServers, {
+      onStreams: setStreams,
+      onConnState: (id, s) => setConn((c) => ({ ...c, [id]: s })),
+    });
+    const { media: m } = latest.current;
+    mesh.setTrack('audio', m.audioTrack);
+    mesh.setTrack('video', m.videoTrack);
+    meshRef.current = mesh;
+    for (const p of join.peers) mesh.create(p.id, true);
+    return () => mesh.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    meshRef.current?.setTrack('audio', media.audioTrack);
+  }, [media.audioTrack]);
+  useEffect(() => {
+    meshRef.current?.setTrack('video', screenTrack || media.videoTrack);
+  }, [media.videoTrack, screenTrack]);
+
+  const stateKey = JSON.stringify(myState);
+  useEffect(() => {
+    socket.emit('state', myState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stateKey, socket]);
+
+  useEffect(() => {
+    const L = () => latest.current;
+    const nameOf = (id) => L().peers[id]?.name || 'Someone';
+
+    const handlers = {
+      'peer:joined': (p) => {
+        setPeers((m) => ({ ...m, [p.id]: p }));
+        push({ text: `${p.name} joined`, timeout: 3000 });
+      },
+      'peer:left': ({ id }) => {
+        if (L().peers[id]) push({ text: `${nameOf(id)} left`, timeout: 3000 });
+        meshRef.current?.remove(id);
+        setPeers((m) => {
+          if (!m[id]) return m;
+          const n = { ...m };
+          delete n[id];
+          return n;
+        });
+        setConn((c) => {
+          const n = { ...c };
+          delete n[id];
+          return n;
+        });
+        setPinnedId((x) => (x === id ? null : x));
+      },
+      'peer:state': ({ id, patch }) => {
+        if (id === L().selfId) {
+          if (patch.hand === false && L().myState.hand) {
+            setHand(false);
+            push('The host lowered your hand');
+          }
+          return;
+        }
+        const prev = L().peers[id];
+        if (prev && patch.hand && !prev.hand) push({ icon: '✋', text: `${prev.name} raised a hand`, timeout: 5000 });
+        setPeers((m) => (m[id] ? { ...m, [id]: { ...m[id], ...patch } } : m));
+      },
+      'host:changed': ({ hostId: h }) => {
+        setHostId(h);
+        if (h === L().selfId) push("You're now the host");
+      },
+      settings: (s) => setSettings(s),
+      chat: (msg) => {
+        setMessages((l) => [...l, msg].slice(-500));
+        if (msg.from !== L().selfId && L().panel !== 'chat') {
+          setUnread((u) => u + 1);
+          push({
+            title: msg.name,
+            text: msg.text.length > 120 ? `${msg.text.slice(0, 120)}…` : msg.text,
+            timeout: 5000,
+            actions: [{ label: 'Open', onClick: () => setPanel('chat') }],
+          });
+        }
+      },
+      reaction: (r) => {
+        const item = { ...r, x: 6 + Math.random() * 18, drift: Math.random() * 40 - 20 };
+        setReactions((l) => [...l.slice(-40), item]);
+        setTimeout(() => setReactions((l) => l.filter((x) => x.id !== r.id)), 4000);
+      },
+      caption: (c) => setCaptions((m) => ({ ...m, [c.from]: { text: c.text, ts: Date.now() } })),
+      'lobby:update': (list) => {
+        const known = new Set(L().waiting.map((w) => w.id));
+        const fresh = list.filter((w) => !known.has(w.id));
+        setWaiting(list);
+        if (fresh.length) {
+          chime();
+          for (const w of fresh) {
+            push({
+              icon: <Avatar name={w.name} src={w.avatar} size={32} />,
+              title: 'Someone wants to join this call',
+              text: w.name,
+              timeout: 20000,
+              actions: [
+                { label: 'Deny', onClick: () => socket.emit('host:admit', { id: w.id, allow: false }) },
+                { label: 'Admit', onClick: () => socket.emit('host:admit', { id: w.id, allow: true }) },
+              ],
+            });
+          }
+        }
+      },
+      'force:mute': ({ by }) => {
+        L().media.setMic(false);
+        push(`${by} muted you`);
+      },
+      removed: () => L().onLeave('removed'),
+      ended: () => L().onLeave('ended'),
+      disconnect: () => setOnline(false),
+      connect: () => {
+        // Socket came back after a network drop: rejoin and rebuild every peer connection.
+        const st = L().myState;
+        socket.emit(
+          'room:join',
+          { code, name: L().name, avatar: L().avatar, clientId: getClientId(), audio: st.audio, video: st.video, rejoin: true },
+          (res) => {
+            setOnline(true);
+            if (res?.status === 'joined') {
+              applyJoin(res);
+              socket.emit('state', L().myState);
+            } else if (res?.status === 'waiting') {
+              push('Reconnected. Waiting for the host to let you back in…');
+            }
+          },
+        );
+      },
+    };
+    for (const [ev, fn] of Object.entries(handlers)) socket.on(ev, fn);
+    return () => {
+      for (const [ev, fn] of Object.entries(handlers)) socket.off(ev, fn);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [socket, code, applyJoin]);
+
+  // Who is talking? Remote levels come from RTP stats, local from an analyser.
+  useEffect(() => {
+    let lastSpeaker = null;
+    const t = setInterval(() => {
+      const lv = meshRef.current?.getAudioLevels() || {};
+      setLevels(lv);
+      let best = null;
+      let bestLv = 0.05;
+      for (const [id, v] of Object.entries(lv)) {
+        if (v > bestLv && latest.current.peers[id]?.audio) {
+          best = id;
+          bestLv = v;
+        }
+      }
+      if (best && best !== lastSpeaker) {
+        lastSpeaker = best;
+        setActiveSpeaker(best);
+      }
+    }, 250);
+    return () => clearInterval(t);
+  }, []);
+
+  /* ------------------------------------------------------------- captions */
+
+  const anyoneWantsCc = ccOn || Object.values(peers).some((p) => p.cc);
+  useSpeechCaptions(media.micOn && anyoneWantsCc && captionsSupported(), (text, final) => {
+    socket.emit('caption', { text, final });
+    setCaptions((m) => ({ ...m, [latest.current.selfId]: { text, ts: Date.now() } }));
+  });
+  useEffect(() => {
+    const t = setInterval(() => {
+      setCaptions((m) => {
+        const now = Date.now();
+        const entries = Object.entries(m).filter(([, c]) => now - c.ts < 6000);
+        return entries.length === Object.keys(m).length ? m : Object.fromEntries(entries);
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  /* -------------------------------------------------------------- actions */
+
+  const canUseMic = isHost || settings.mic;
+  const canUseCam = isHost || settings.video;
+  const canShare = isHost || settings.screenshare;
+  const canChat = isHost || settings.chat;
+  const canReact = isHost || settings.reactions;
+
+  const toggleMic = useCallback(() => {
+    const { media: m } = latest.current;
+    if (!m.micOn && !canUseMic) return push('The host turned off microphones for everyone');
+    m.toggleMic();
+  }, [canUseMic, push]);
+
+  const toggleCam = useCallback(() => {
+    const { media: m } = latest.current;
+    if (!m.camOn && !canUseCam) return push('The host turned off video for everyone');
+    m.toggleCam();
+  }, [canUseCam, push]);
+
+  const stopShare = useCallback(() => {
+    latest.current.screenTrack?.stop();
+    setScreenTrack(null);
+  }, []);
+
+  const startShare = useCallback(async () => {
+    if (!canShare) return push('The host turned off screen sharing');
+    if (!navigator.mediaDevices?.getDisplayMedia) return push("Screen sharing isn't supported on this device");
+    try {
+      const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: false });
+      const t = s.getVideoTracks()[0];
+      t.contentHint = 'detail';
+      t.addEventListener('ended', () => setScreenTrack((cur) => (cur === t ? null : cur)));
+      latest.current.screenTrack?.stop();
+      setScreenTrack(t);
+      setPinnedId(null);
+    } catch (e) {
+      if (e?.name !== 'NotAllowedError') push('Could not start presenting');
+    }
+  }, [canShare, push]);
+
+  // Present right away if the user chose "Present" in the lobby.
+  useEffect(() => {
+    if (startPresenting) startShare();
+    return () => latest.current.screenTrack?.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Enforce host restrictions locally.
+  useEffect(() => {
+    if (isHost) return;
+    const m = latest.current.media;
+    if (!settings.mic && m.micOn) {
+      m.setMic(false);
+      push('The host turned off microphones for everyone');
+    }
+    if (!settings.video && m.camOn) {
+      m.setCam(false);
+      push('The host turned off video for everyone');
+    }
+    if (!settings.screenshare && latest.current.screenTrack) {
+      stopShare();
+      push('The host turned off screen sharing');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.mic, settings.video, settings.screenshare, isHost]);
+
+  const copyLink = useCallback(async () => {
+    await copyText(meetingLink(code));
+    push('Meeting link copied to clipboard');
+  }, [code, push]);
+
+  const openPanel = useCallback((p) => {
+    setPanel((cur) => (cur === p ? null : p));
+    if (p === 'chat') setUnread(0);
+  }, []);
+
+  useEffect(() => {
+    if (panel === 'chat') setUnread(0);
+  }, [panel, messages.length]);
+
+  const togglePin = useCallback((id) => setPinnedId((cur) => (cur === id ? null : id)), []);
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  };
+  useEffect(() => {
+    const on = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+
+  const host = useMemo(
+    () => ({
+      admit: (id, allow) => socket.emit('host:admit', { id, allow }),
+      mute: (id) => socket.emit('host:mute', id),
+      remove: (id) => socket.emit('host:remove', id),
+      transfer: (id) => socket.emit('host:transfer', id),
+      lowerHands: () => socket.emit('host:lower-hands'),
+    }),
+    [socket],
+  );
+
+  const peerCount = Object.keys(peers).length;
+  const onLeaveClick = () => {
+    if (isHost && peerCount > 0) setLeaveOpen((o) => !o);
+    else onLeave('left');
+  };
+
+  /* ------------------------------------------------------------ shortcuts */
+
+  useEffect(() => {
+    let ptt = false;
+    const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
+    const down = (e) => {
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'd') {
+        e.preventDefault();
+        toggleMic();
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'e') {
+        e.preventDefault();
+        toggleCam();
+      } else if ((e.ctrlKey || e.metaKey) && e.altKey && k === 'h') {
+        e.preventDefault();
+        setHand((h) => !h);
+      } else if ((e.ctrlKey || e.metaKey) && e.altKey && k === 'c') {
+        e.preventDefault();
+        openPanel('chat');
+      } else if ((e.ctrlKey || e.metaKey) && e.altKey && k === 'p') {
+        e.preventDefault();
+        openPanel('people');
+      } else if (e.code === 'Space' && !e.repeat && !typing(e) && !latest.current.media.micOn && canUseMic) {
+        // Hold space to talk while muted.
+        if (document.activeElement?.tagName === 'BUTTON') return;
+        e.preventDefault();
+        ptt = true;
+        latest.current.media.setMic(true);
+      }
+    };
+    const up = (e) => {
+      if (e.code === 'Space' && ptt) {
+        ptt = false;
+        latest.current.media.setMic(false);
+      }
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, [toggleMic, toggleCam, openPanel, canUseMic]);
+
+  /* -------------------------------------------------------------- render */
+
+  const selfTile = {
+    id: selfId,
+    name,
+    avatar,
+    isSelf: true,
+    audio: media.micOn,
+    video: !!(screenTrack || media.videoTrack),
+    presenting: !!screenTrack,
+    hand,
+    videoTrack: screenTrack || media.videoTrack,
+    level: localLevel,
+    speaking: media.micOn && localLevel > LOCAL_SPEAKING,
+  };
+  const remoteTiles = Object.values(peers)
+    .sort((a, b) => a.joinedAt - b.joinedAt)
+    .map((p) => {
+      const lv = levels[p.id] || 0;
+      return { ...p, stream: streams[p.id], conn: conn[p.id] || 'new', level: lv, speaking: p.audio && lv > REMOTE_SPEAKING };
+    });
+  const tiles = [selfTile, ...remoteTiles];
+
+  const captionLines = ccOn
+    ? Object.entries(captions)
+        .sort((a, b) => a[1].ts - b[1].ts)
+        .slice(-2)
+        .map(([id, c]) => ({ id, name: id === selfId ? 'You' : peers[id]?.name || '', text: c.text }))
+    : [];
+
+  return (
+    <div className="meeting">
+      {!online && (
+        <div className="offline-banner">
+          <WifiOff size={18} /> You're offline. Trying to reconnect…
+        </div>
+      )}
+
+      <div className="meeting-body">
+        <Stage
+          tiles={tiles}
+          pinnedId={pinnedId}
+          onPin={togglePin}
+          layout={layout}
+          activeSpeaker={activeSpeaker}
+          hostId={hostId}
+        >
+          {captionLines.length > 0 && (
+            <div className="captions">
+              {captionLines.map((l) => (
+                <p key={l.id}>
+                  <strong>{l.name}</strong> {l.text}
+                </p>
+              ))}
+            </div>
+          )}
+          {isHost && waiting.length > 0 && panel !== 'people' && (
+            <button className="admit-banner" onClick={() => openPanel('people')}>
+              {waiting.length === 1 ? `${waiting[0].name} wants to join` : `${waiting.length} people want to join`}
+              <span>View</span>
+            </button>
+          )}
+          <div className="reactions-layer" aria-hidden="true">
+            {reactions.map((r) => (
+              <div key={r.id} className="float-reaction" style={{ left: `${r.x}%`, '--drift': `${r.drift}px` }}>
+                <span className="fr-emoji">{r.emoji}</span>
+                <span className="fr-name">{r.from === selfId ? 'You' : r.name}</span>
+              </div>
+            ))}
+          </div>
+        </Stage>
+
+        {panel === 'chat' && (
+          <ChatPanel
+            messages={messages}
+            selfId={selfId}
+            onSend={(t) => socket.emit('chat', t)}
+            onClose={() => setPanel(null)}
+            canChat={canChat}
+            isHost={isHost}
+            chatEnabled={settings.chat}
+            onToggleChat={(v) => socket.emit('host:settings', { chat: v })}
+          />
+        )}
+        {panel === 'people' && (
+          <PeoplePanel
+            people={tiles}
+            selfId={selfId}
+            hostId={hostId}
+            isHost={isHost}
+            pinnedId={pinnedId}
+            waiting={waiting}
+            onClose={() => setPanel(null)}
+            onCopy={copyLink}
+            onPin={togglePin}
+            host={host}
+          />
+        )}
+        {panel === 'info' && <InfoPanel code={code} createdAt={createdAt} onClose={() => setPanel(null)} onCopy={copyLink} />}
+        {panel === 'host' && isHost && (
+          <HostPanel
+            settings={settings}
+            onChange={(patch) => socket.emit('host:settings', patch)}
+            onClose={() => setPanel(null)}
+            onEnd={() => socket.emit('host:end')}
+          />
+        )}
+      </div>
+
+      <ControlBar
+        code={code}
+        media={media}
+        onToggleMic={toggleMic}
+        onToggleCam={toggleCam}
+        ccOn={ccOn}
+        ccSupported={captionsSupported()}
+        onToggleCc={() => setCcOn((v) => !v)}
+        reactionsOpen={reactionsOpen}
+        onToggleReactions={() => setReactionsOpen((v) => !v)}
+        canReact={canReact}
+        onReact={(e) => socket.emit('reaction', e)}
+        presenting={!!screenTrack}
+        onStartShare={startShare}
+        onStopShare={stopShare}
+        hand={hand}
+        onToggleHand={() => setHand((h) => !h)}
+        onLayout={() => setLayoutOpen(true)}
+        fullscreen={fullscreen}
+        onFullscreen={toggleFullscreen}
+        onCopy={copyLink}
+        onSettings={() => setSettingsOpen(true)}
+        onLeaveClick={onLeaveClick}
+        leaveOpen={leaveOpen}
+        onLeaveClose={() => setLeaveOpen(false)}
+        onJustLeave={() => onLeave('left')}
+        onEndForAll={() => socket.emit('host:end')}
+        panel={panel}
+        onPanel={openPanel}
+        peopleCount={tiles.length}
+        unread={unread}
+        isHost={isHost}
+      />
+
+      {remoteTiles.map((p) => (
+        <RemoteAudio key={p.id} stream={p.stream} sinkId={media.selected.audiooutput} />
+      ))}
+
+      <Dialog open={layoutOpen} onClose={() => setLayoutOpen(false)} title="Change layout" dark>
+        <div className="layout-options">
+          {LAYOUTS.map((l) => (
+            <label key={l.id} className={`layout-option ${layout === l.id ? 'active' : ''}`}>
+              <input type="radio" name="layout" checked={layout === l.id} onChange={() => setLayout(l.id)} />
+              <span>
+                <strong>{l.title}</strong>
+                <small>{l.sub}</small>
+              </span>
+              <LayoutIcon id={l.id} />
+            </label>
+          ))}
+        </div>
+      </Dialog>
+
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} media={media} dark />
+      <Toasts toasts={toasts} dismiss={dismiss} dark />
+    </div>
+  );
+}
+
+function LayoutIcon({ id }) {
+  const s = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 };
+  return (
+    <svg width="56" height="36" viewBox="0 0 56 36" className="layout-icon" aria-hidden="true">
+      {id === 'tiled' && [0, 1, 2, 3].map((i) => <rect key={i} x={2 + (i % 2) * 27} y={2 + Math.floor(i / 2) * 17} width="25" height="15" rx="2" {...s} />)}
+      {id === 'spotlight' && <rect x="2" y="2" width="52" height="32" rx="3" {...s} />}
+      {id === 'sidebar' && (
+        <>
+          <rect x="2" y="2" width="36" height="32" rx="3" {...s} />
+          <rect x="41" y="2" width="13" height="9" rx="2" {...s} />
+          <rect x="41" y="13.5" width="13" height="9" rx="2" {...s} />
+          <rect x="41" y="25" width="13" height="9" rx="2" {...s} />
+        </>
+      )}
+      {id === 'auto' && (
+        <>
+          <rect x="2" y="2" width="52" height="32" rx="3" {...s} />
+          <rect x="38" y="22" width="13" height="9" rx="2" {...s} />
+        </>
+      )}
+    </svg>
+  );
+}

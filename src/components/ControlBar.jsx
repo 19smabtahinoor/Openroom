@@ -1,0 +1,200 @@
+import { useState } from 'react';
+import {
+  Captions,
+  ChevronUp,
+  Copy,
+  EllipsisVertical,
+  Hand,
+  Info,
+  LayoutGrid,
+  Maximize,
+  MessageSquareText,
+  Mic,
+  MicOff,
+  Minimize,
+  MonitorUp,
+  MonitorX,
+  PhoneOff,
+  Settings,
+  Shield,
+  SmilePlus,
+  Users,
+  Video,
+  VideoOff,
+} from 'lucide-react';
+import { MenuItem, Popover } from './ui';
+import { DeviceMenu, NoiseMenu } from './Devices';
+import { formatTime, REACTIONS } from '../lib/utils';
+import { useClock } from '../hooks/misc';
+
+function Btn({ on = true, danger, active, label, onClick, children, badge, warn, className = '', disabled }) {
+  return (
+    <span className="cb-wrap">
+      <button
+        className={`cb-btn ${on ? '' : 'off'} ${active ? 'active' : ''} ${danger ? 'danger' : ''} ${className}`}
+        onClick={onClick}
+        aria-label={label}
+        aria-pressed={active || undefined}
+        title={label}
+        disabled={disabled}
+      >
+        {children}
+      </button>
+      {warn && <span className="warn-badge">!</span>}
+      {badge ? <span className="cb-badge">{badge}</span> : null}
+    </span>
+  );
+}
+
+export default function ControlBar(c) {
+  const now = useClock(5000);
+  const [pop, setPop] = useState(null); // 'mic' | 'cam' | 'more' | 'leave'
+  const toggle = (k) => setPop((p) => (p === k ? null : k));
+  const close = () => setPop(null);
+  const { media } = c;
+
+  return (
+    <footer className="controlbar">
+      <div className="cb-left">
+        <span className="cb-time">{formatTime(now)}</span>
+        <span className="cb-sep" />
+        <span className="cb-code">{c.code}</span>
+      </div>
+
+      <div className="cb-center">
+        <div className="cb-group">
+          <button className="cb-caret" onClick={() => toggle('mic')} aria-label="Audio settings">
+            <ChevronUp size={18} />
+          </button>
+          <Btn
+            on={media.micOn}
+            warn={!!media.errors.mic}
+            onClick={c.onToggleMic}
+            label={media.micOn ? 'Turn off microphone (Ctrl + D)' : 'Turn on microphone (Ctrl + D)'}
+          >
+            {media.micOn ? <Mic size={22} /> : <MicOff size={22} />}
+          </Btn>
+          <Popover open={pop === 'mic'} onClose={close} className="dark device-pop">
+            <DeviceMenu media={media} kinds={['audioinput', 'audiooutput']} />
+            <NoiseMenu media={media} />
+          </Popover>
+        </div>
+
+        <div className="cb-group">
+          <button className="cb-caret" onClick={() => toggle('cam')} aria-label="Video settings">
+            <ChevronUp size={18} />
+          </button>
+          <Btn
+            on={media.camOn}
+            warn={!!media.errors.cam}
+            onClick={c.onToggleCam}
+            label={media.camOn ? 'Turn off camera (Ctrl + E)' : 'Turn on camera (Ctrl + E)'}
+          >
+            {media.camOn ? <Video size={22} /> : <VideoOff size={22} />}
+          </Btn>
+          <Popover open={pop === 'cam'} onClose={close} className="dark device-pop">
+            <DeviceMenu media={media} kinds={['videoinput']} />
+          </Popover>
+        </div>
+
+        <Btn
+          active={c.ccOn}
+          onClick={c.onToggleCc}
+          label={c.ccSupported ? (c.ccOn ? 'Turn off captions' : 'Turn on captions') : 'Captions need Chrome or Edge'}
+          disabled={!c.ccSupported}
+          className="hide-sm"
+        >
+          <Captions size={22} />
+        </Btn>
+
+        <Btn active={c.reactionsOpen} onClick={c.onToggleReactions} label="Send a reaction" className="hide-xs">
+          <SmilePlus size={22} />
+        </Btn>
+
+        <Btn
+          active={c.presenting}
+          onClick={c.presenting ? c.onStopShare : c.onStartShare}
+          label={c.presenting ? 'Stop presenting' : 'Present now'}
+          className="hide-xs"
+        >
+          {c.presenting ? <MonitorX size={22} /> : <MonitorUp size={22} />}
+        </Btn>
+
+        <Btn active={c.hand} onClick={c.onToggleHand} label={c.hand ? 'Lower hand (Ctrl + Alt + H)' : 'Raise hand (Ctrl + Alt + H)'}>
+          <Hand size={22} />
+        </Btn>
+
+        <span className="cb-wrap">
+          <Btn onClick={() => toggle('more')} label="More options">
+            <EllipsisVertical size={22} />
+          </Btn>
+          <Popover open={pop === 'more'} onClose={close} className="dark more-menu">
+            <MenuItem icon={LayoutGrid} onClick={() => (close(), c.onLayout())}>
+              Change layout
+            </MenuItem>
+            <MenuItem icon={c.fullscreen ? Minimize : Maximize} onClick={() => (close(), c.onFullscreen())}>
+              {c.fullscreen ? 'Exit full screen' : 'Full screen'}
+            </MenuItem>
+            <MenuItem icon={Captions} disabled={!c.ccSupported} onClick={() => (close(), c.onToggleCc())}>
+              {c.ccOn ? 'Turn off captions' : 'Turn on captions'}
+            </MenuItem>
+            <MenuItem icon={SmilePlus} onClick={() => (close(), c.onToggleReactions())}>
+              Reactions
+            </MenuItem>
+            <MenuItem icon={c.presenting ? MonitorX : MonitorUp} onClick={() => (close(), c.presenting ? c.onStopShare() : c.onStartShare())}>
+              {c.presenting ? 'Stop presenting' : 'Present now'}
+            </MenuItem>
+            <MenuItem icon={Copy} onClick={() => (close(), c.onCopy())}>
+              Copy meeting link
+            </MenuItem>
+            <MenuItem icon={Settings} onClick={() => (close(), c.onSettings())}>
+              Settings
+            </MenuItem>
+          </Popover>
+        </span>
+
+        <span className="cb-wrap">
+          <button className="cb-leave" onClick={c.onLeaveClick} aria-label="Leave call" title="Leave call">
+            <PhoneOff size={22} />
+          </button>
+          <Popover open={c.leaveOpen} onClose={c.onLeaveClose} className="dark leave-menu">
+            <div className="menu-title">Leave the call?</div>
+            <MenuItem icon={PhoneOff} onClick={c.onJustLeave}>
+              Just leave the call
+            </MenuItem>
+            <MenuItem icon={Users} danger onClick={c.onEndForAll}>
+              End the call for everyone
+            </MenuItem>
+          </Popover>
+        </span>
+
+        {c.reactionsOpen && (
+          <div className="reaction-bar" role="toolbar" aria-label="Reactions">
+            {REACTIONS.map((e) => (
+              <button key={e} onClick={() => c.onReact(e)} aria-label={`React ${e}`} disabled={!c.canReact}>
+                {e}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="cb-right">
+        <Btn className="flat" active={c.panel === 'info'} onClick={() => c.onPanel('info')} label="Meeting details">
+          <Info size={22} />
+        </Btn>
+        <Btn className="flat" active={c.panel === 'people'} onClick={() => c.onPanel('people')} label="Show everyone (Ctrl + Alt + P)" badge={c.peopleCount}>
+          <Users size={22} />
+        </Btn>
+        <Btn className="flat" active={c.panel === 'chat'} onClick={() => c.onPanel('chat')} label="Chat with everyone (Ctrl + Alt + C)" badge={c.unread || null}>
+          <MessageSquareText size={22} />
+        </Btn>
+        {c.isHost && (
+          <Btn className="flat" active={c.panel === 'host'} onClick={() => c.onPanel('host')} label="Host controls">
+            <Shield size={22} />
+          </Btn>
+        )}
+      </div>
+    </footer>
+  );
+}
