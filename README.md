@@ -1,92 +1,124 @@
 # Openroom
 
-Video meetings in the browser, with **no time limits**. A room stays open as long as anyone is in it, whether that's one person, two, or a group, all day.
+Video meetings in the browser with no time limit. A room stays open for as long as anyone is in it, whether that's ten minutes or all day.
 
-Built with React + Vite on the front end and a small Node.js / Socket.IO signaling server. Audio and video go **peer-to-peer over WebRTC**, so the server never handles your media and has nothing to meter or cut off.
+**Live:** [openroom.ancode.space](https://openroom.ancode.space) · An [AnCode](https://www.ancode.space) product
+
+Audio and video go straight between participants over WebRTC. The server only introduces people to each other, so it has no media to meter, record or cut off.
 
 ## Features
 
-- **Home**: join with a code or link, start an instant meeting, create a link for later, schedule meetings on a week calendar (saved in your browser), recent meetings
-- **Accounts**: optional Google sign-in through Clerk, with your name and photo shown in meetings
-- **Noise cancellation**: Off / Standard / Strong (an extra filter chain plus an adaptive noise gate), with echo cancellation and automatic volume toggles
-- **Lobby ("Ready to join?")**: camera preview, mic/camera toggles, mic level, device pickers (mic, speaker, camera), "who's in the call", "Join now", "Ask to join", "Present"
-- **Missing devices handled**: no mic or camera, or a blocked one, shows a warning tooltip and you can still join, see and hear everyone
-- **In the call**:
-  - Auto / Tiled / Spotlight / Sidebar layouts, pin anyone, picture-in-picture self view in 1-on-1 calls
-  - Active-speaker highlight, mute indicators, connection status per person
-  - Screen sharing (Present now)
-  - In-call chat with unread badge and message toasts
-  - Reactions, raise hand
-  - Live captions (Chrome/Edge speech recognition)
-  - Device switching mid-call, settings dialog with mic meter and speaker test
-  - Full screen, copy link, meeting details
-- **Host controls**: Quick access on/off (knock-to-join with Admit / Deny), let everyone share screen / chat / react / unmute / use video, mute someone, remove someone, make someone host, lower all hands, end the meeting for everyone
-- **Built for long calls**: screen wake lock, automatic ICE restart when the network blips, automatic rejoin when the server connection drops, a generous heartbeat so background tabs stay connected, and bitrate that adapts as more people join
-- **Keyboard shortcuts**: `Ctrl+D` mic, `Ctrl+E` camera, `Ctrl+Alt+H` hand, `Ctrl+Alt+C` chat, `Ctrl+Alt+P` people, hold `Space` to talk while muted
+**Joining**
+- Start an instant meeting, create a link for later, or schedule one on the home page calendar (saved in your browser)
+- A lobby with camera preview, mic level, device pickers and who's already in the call
+- Sign in with Google (through Clerk), or join as a guest with just a name
+- No mic or camera? You can still join, see and hear everyone
 
-## Run it locally
+**In the call**
+- Auto, tiled, spotlight and sidebar layouts; pin anyone; active-speaker highlight
+- Screen sharing, with tab audio
+- Chat, reactions, raised hands and live captions (Chrome and Edge)
+- A mini window that stays on top while you work in other apps (Chrome and Edge). Chrome can open it on its own when you switch tabs
+- Recording to a file on your own computer. Nothing is uploaded. Chrome and Edge write the file as you record; other browsers download it when you stop. Everyone in the call sees a recording badge
+
+**Clear audio**
+- Three noise cancellation levels: Off, Standard (the browser's own) and Strong. Strong runs an AI speech model (GTCRN, with RNNoise as a fallback) on your device, then a gate that silences the leftover noise between words
+- Voice gets network priority over video, so speech stays clear when bandwidth is tight
+- If the AI filter fails, or the browser hasn't allowed audio processing yet, your plain mic is sent instead, so you're never silent
+- A warning when your mic picks up no sound at all, the usual sign of a muted mic or the wrong input device
+
+**Host controls**
+- Turn quick access on or off (people knock, and the host admits or denies them)
+- Choose whether everyone can share their screen, chat, react, unmute and turn on video
+- Mute or remove someone, make someone else host, lower all hands, end the meeting for everyone
+
+**Built for long calls**
+- Screen wake lock, automatic reconnection after network drops, and connection handover every 4 minutes on Vercel that nobody in the call notices
+- Video bitrate that drops as more people join
+
+**Keyboard shortcuts** (use `Cmd` instead of `Ctrl` on a Mac)
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl+D` | Mic on/off |
+| `Ctrl+E` | Camera on/off |
+| `Ctrl+Alt+H` | Raise or lower your hand |
+| `Ctrl+Alt+C` | Chat |
+| `Ctrl+Alt+P` | People |
+| Hold `Space` | Talk while muted |
+
+## Quick start
+
+Needs Node.js 20.19 or newer.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173. Create a meeting, then open the same link in another tab or browser to join it as a second person.
+Open http://localhost:5173, start a meeting, then open the same link in another tab or browser to join as a second person.
 
-## Production
+No configuration is needed to try it: rooms are kept in memory and everyone joins as a guest. To test from a phone on your Wi-Fi, see [Testing on other devices](#testing-on-other-devices).
 
-```bash
-npm run build
-npm start          # serves the app + signaling on http://localhost:3001 (PORT to change)
+## How it works
+
+```
+ Browser A  ◀──── audio / video (WebRTC, peer to peer) ────▶  Browser B
+     │                                                           │
+     └────── signaling (Socket.IO): who's here, offers, chat ────┘
+                               │
+                        Openroom server ── Redis (rooms, presence, chat)
+                               │
+                        TURN relay, only when a direct path is blocked
 ```
 
-### Deploying to Vercel
+- **Signaling** ([server/core.js](server/core.js)) keeps track of who's in each room and passes connection offers, chat and host actions between people. Every participant gets a stable id, so a dropped connection resumes as the same person instead of rejoining.
+- **Room state** ([server/store.js](server/store.js)) is kept in memory, or in Redis when `REDIS_URL` is set. Redis is required when the server runs on more than one instance, as it does on Vercel.
+- **Media** ([src/lib/mesh.js](src/lib/mesh.js)) is a full mesh: each person sends their audio and video to each other person directly.
+- **Usage totals** for the home page (meetings held, meeting time, time spent in calls, who's in a call right now) are plain sums with no names or meeting codes. See `/api/stats`.
 
-Everything runs on Vercel: the site, the small JSON API (`api/ice.js`, `api/health.js`) and the meeting server (`api/socket.js`, Socket.IO over Vercel's WebSocket support). `vercel.json` sets the build, gives the socket function its full 300-second duration, and sends every page route to `index.html`.
+## Deploying to Vercel
 
-Two things make this work on Vercel:
+Everything runs on Vercel: the site, the meeting server (`api/socket.js`, Socket.IO over Vercel's WebSocket support) and a few small JSON endpoints. [vercel.json](vercel.json) sets the build, gives the socket function its full 300 seconds, and routes every page to `index.html`.
 
-- **Redis for room state.** People in the same meeting can be connected to different function instances, so rooms, presence and chat live in Redis. In your Vercel project open **Storage → Create Database → Upstash for Redis** (free plan), connect it to the project, and Vercel adds `REDIS_URL` (or `KV_URL`) for you. Without it, people may not see each other.
-- **Seamless reconnects.** Vercel closes a WebSocket when the function hits its time limit (5 minutes on Hobby). Every 4 minutes the app opens a fresh connection, resumes the same participant on it and closes the old one, so calls carry on with no interruption. After a network drop it resumes the same way.
+1. Import the repository into Vercel. The framework preset is Vite; the defaults are correct.
+2. Add Redis: **Storage → Create Database → Upstash for Redis** (the free plan is enough), then connect it to the project. Vercel adds `REDIS_URL` for you.
+3. Add a TURN relay so people on different networks can connect. See [Calls across networks](#calls-across-networks).
+4. Optional: add the Clerk keys for Google sign-in. See [Sign in with Google](#sign-in-with-google-clerk).
+5. Redeploy, then open `https://<your-domain>/api/health`. You should see `"store":"redis"` and `"turnConfigured":true`.
 
-Environment variables in Vercel → Settings → Environment Variables:
+Fluid compute must be on (Settings → Functions). It is the default for projects created since April 2025.
 
-| Variable | Value |
-| --- | --- |
-| `VITE_CLERK_PUBLISHABLE_KEY` | your `pk_live_…` key |
-| `CLERK_SECRET_KEY` | your `sk_live_…` key (server only) |
-| `REDIS_URL` | added by the Upstash integration |
-| `CLOUDFLARE_TURN_KEY_ID` / `CLOUDFLARE_TURN_KEY_SECRET` | TURN relay from Cloudflare (needed for calls between different networks) |
-| `METERED_TURN_DOMAIN` / `METERED_TURN_API_KEY` | or TURN credentials from a Metered account |
+Vercel closes a WebSocket after the function's time limit (5 minutes on the Hobby plan). The app opens a fresh connection every 4 minutes, moves the participant onto it and closes the old one, so calls are not interrupted.
 
-Redeploy after changing them. Check `https://<your-domain>/api/health`: it should say `"store":"redis"`, `"guestAccess":true` and `"turnConfigured":true`. The project needs Fluid compute, which is on by default for projects created since April 2025 (Settings → Functions).
+## Configuration
 
-Media never touches Vercel: audio and video go directly between browsers. You can also self-host with `npm run build && npm start`, which keeps rooms in memory, or uses Redis when `REDIS_URL` is set.
+Copy [.env.example](.env.example) to `.env.local` for local development; it is git-ignored. On Vercel, set the same variables under Settings → Environment Variables and redeploy.
 
-## Sign in with Google (Clerk)
+| Variable | Where it's used | What it's for |
+| --- | --- | --- |
+| `REDIS_URL` | server | Room state shared between server instances. Required on Vercel; leave empty locally to keep rooms in memory. `KV_URL` also works |
+| `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_KEY_SECRET` | server | TURN relay from Cloudflare (recommended) |
+| `METERED_TURN_DOMAIN`, `METERED_TURN_API_KEY` | server | TURN relay from Metered, as an alternative |
+| `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | server | Your own TURN server, such as coturn. `TURN_URLS` is comma-separated |
+| `STUN_URLS` | server | Comma-separated STUN servers. Defaults to Google's |
+| `VITE_CLERK_PUBLISHABLE_KEY` | build | Clerk browser key (`pk_test_…` or `pk_live_…`). Built into the page, so set it before building |
+| `CLERK_SECRET_KEY` | server | Clerk secret key (`sk_…`). Never put it in client code |
+| `VITE_SIGNAL_URL` | build | Only if the site and the meeting server are hosted separately: the meeting server's HTTPS address |
+| `PORT` | server | Port for `npm start`. Defaults to 3001 |
+| `ROTATE_MS` | server | Self-hosting only: hand each connection over to a fresh one after this many milliseconds. Off by default; Vercel uses 240000 |
 
-With Clerk configured, people can sign in with Google or continue as a guest by entering a name. Signed-in participants use their Google name and photo; guests can choose a display name. The server verifies Clerk sessions when a token is provided.
+Server-side secrets are never sent to the browser. TURN credentials are requested by the server and handed out short-lived.
 
-1. In the [Clerk Dashboard](https://dashboard.clerk.com), enable **Google** under *SSO connections*. Development instances use Clerk's shared Google credentials, so localhost works right away.
-2. Create `.env` (see `.env.example`) with both keys:
-   ```
-   VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
-   CLERK_SECRET_KEY=sk_test_...
-   ```
-3. Restart `npm run dev`.
+## Calls across networks
 
-Without these keys, Openroom runs in guest mode, and people join with a typed-in name. Adding Clerk enables Google sign-in without removing guest access.
+On the same Wi-Fi, browsers can almost always reach each other directly. Across different networks (mobile data, office firewalls, some home routers), a direct connection is often blocked, and the call needs a **TURN relay** to pass the media through. Without one, people get stuck on "Connecting…", can't hear each other, or can't see a shared screen.
 
-**Production (e.g. https://openroom.ancode.space):** use your Clerk *production* instance keys (`pk_live_…`, `sk_live_…`). Set `VITE_CLERK_PUBLISHABLE_KEY` before `npm run build`, because it is built into the page, and set `CLERK_SECRET_KEY` on the server. Google sign-in in production needs your own Google OAuth client:
-- Authorized JavaScript origin: `https://openroom.ancode.space`
-- Authorized redirect URI: `https://clerk.ancode.space/v1/oauth_callback` (confirm it in Clerk under SSO connections → Google → custom credentials)
+The relay is only used when a direct connection fails. Pick one option:
 
-Keep keys in git-ignored local files: the production publishable key goes in `.env.production.local` (used only by `npm run build`). On Vercel, set the same variables in the project's dashboard instead. Local `npm run dev` needs a development key (`pk_test_…`) in `.env.local`, because live keys only work on your real domain.
-
-## Using it across devices and networks
-
-- **Camera and mic need HTTPS** (localhost is the only exception). To test from a phone or laptop on your Wi-Fi, run `HTTPS=1 npm run dev` and open `https://<your-computer-ip>:5173`. Accept the self-signed certificate warning.
-- **TURN server.** STUN alone works for most home networks. Some people sit behind strict firewalls or carrier NAT on mobile data, and they can only connect through a TURN relay. Set these environment variables on the server, for example with your own [coturn](https://github.com/coturn/coturn) or a hosted TURN service:
+- **Cloudflare (recommended).** In the Cloudflare dashboard, open **Realtime → TURN Server → Create a TURN key**. Set the key's ID as `CLOUDFLARE_TURN_KEY_ID` and its API token as `CLOUDFLARE_TURN_KEY_SECRET`. Openroom requests short-lived credentials and caches them for a few hours. Cloudflare bills relayed traffic per GB; see [Cloudflare TURN](https://developers.cloudflare.com/realtime/turn/). Use a key from **TURN Server**, not from Serverless SFU: an SFU app's ID won't work.
+- **Metered.** Create an account at [Metered](https://www.metered.ca/tools/openrelay/) and set `METERED_TURN_DOMAIN` and `METERED_TURN_API_KEY`.
+- **Your own server.** Run [coturn](https://github.com/coturn/coturn) and set `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL`:
 
   ```bash
   TURN_URLS=turn:turn.example.com:3478,turns:turn.example.com:5349
@@ -94,25 +126,88 @@ Keep keys in git-ignored local files: the production publishable key goes in `.e
   TURN_CREDENTIAL=secret
   ```
 
-  The easiest hosted option is [Cloudflare TURN](https://developers.cloudflare.com/realtime/turn/): in the Cloudflare dashboard open **Realtime → TURN Server → Create a TURN key**, then set `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_KEY_SECRET` on the server. Openroom asks Cloudflare for short-lived credentials and caches them for a few hours. The relay is only used when a direct connection fails, and Cloudflare bills it per GB relayed.
+Check `/api/health` for `"turnConfigured":true`, and `/api/ice` for `turn:` addresses.
 
-  You can also create a free [Metered Open Relay](https://www.metered.ca/tools/openrelay/) account and set `METERED_TURN_DOMAIN` and `METERED_TURN_API_KEY` on the server. Openroom fetches the ICE credentials server-side so the API key is never sent to participants. The `/api/health` response reports whether TURN is configured.
+## Sign in with Google (Clerk)
 
-## Notes
+Without Clerk keys, everyone joins as a guest with a name they type. With them, people can also sign in with Google and appear with their Google name and photo. Guests can still join either way.
 
-- Mesh WebRTC sends your video to every participant directly. It works great up to about 6–8 people with video on. Beyond that you'd want an SFU (e.g. mediasoup or LiveKit).
-- Chat history lives in server memory for as long as the room exists and is gone once the room closes.
+1. In the [Clerk Dashboard](https://dashboard.clerk.com), enable **Google** under SSO connections. Development instances use Clerk's shared Google credentials, so localhost works right away.
+2. Put the development keys in `.env.local`:
+   ```
+   VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
+   CLERK_SECRET_KEY=sk_test_...
+   ```
+3. Restart `npm run dev`.
+
+**In production,** use your Clerk production instance keys (`pk_live_…`, `sk_live_…`). Live keys only work on your real domain, so keep using the test key locally. Production Google sign-in needs your own Google OAuth client, with:
+- Authorized JavaScript origin: `https://openroom.ancode.space`
+- Authorized redirect URI: `https://clerk.ancode.space/v1/oauth_callback` (confirm it in Clerk under SSO connections → Google → custom credentials)
+
+Paste the client ID and client secret into their own fields in Clerk. If Google shows **Error 401: invalid_client**, one of them was pasted wrong. A common cause is the secret (`GOCSPX-…`) ending up in the client ID field.
+
+## Self-hosting
+
+```bash
+npm run build
+npm start   # the site and the meeting server on http://localhost:3001
+```
+
+Rooms are kept in memory, or in Redis when `REDIS_URL` is set. Run it behind HTTPS (for example behind Caddy or nginx), because browsers only allow the camera and mic on secure pages.
+
+## Testing on other devices
+
+Browsers only allow the camera and mic over HTTPS, with localhost as the one exception. To test from a phone or another laptop on your Wi-Fi:
+
+```bash
+HTTPS=1 npm run dev
+```
+
+Then open `https://<your-computer's-ip>:5173` on the other device and accept the self-signed certificate warning.
+
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| Stuck on "Connecting…" in the lobby | Open `/api/health`. If it doesn't load, the meeting server isn't running. On Vercel, the Firewall's bot protection can block the WebSocket with a challenge: add a Firewall rule that bypasses `/api/socket`, or set bot protection to Log |
+| People in the same meeting don't see each other (Vercel) | `/api/health` should say `"store":"redis"`. If it says `"memory"`, `REDIS_URL` is missing |
+| Works on the same Wi-Fi, fails across networks | No TURN relay. `/api/health` should say `"turnConfigured":true`. See [Calls across networks](#calls-across-networks) |
+| Others can't hear you | The app warns if your mic sends complete silence. Check that the mic isn't muted in your system settings, and pick the right microphone in Settings → Audio |
+| Google sign-in shows Error 401: invalid_client | The Google client ID or secret in Clerk is wrong. See [Sign in with Google](#sign-in-with-google-clerk) |
+| Mini window or recording option missing | The mini window needs Chrome or Edge. Recording needs a browser that can capture the screen, which most desktop browsers can and mobile browsers can't |
+
+## Limits
+
+- A full mesh sends your video to every other person, so it works best up to about 6–8 people with cameras on. Larger meetings would need a media server (an SFU such as LiveKit or mediasoup).
+- Chat is kept only while the meeting runs, and is deleted a few minutes after the last person leaves.
+- Live captions use the browser's speech recognition, which only Chrome and Edge provide.
 
 ## Project layout
 
 ```
-server/core.js           signaling, rooms, chat, host controls (shared by both entry points)
-server/store.js          room state: in memory, or Redis when REDIS_URL is set
-server/index.js          local / self-hosted server (npm start)
-api/                     Vercel Functions: socket.js (signaling), ice.js, health.js
-src/lib/signal.js        client connection: seamless reconnects, resume, de-duplication
-src/lib/mesh.js          WebRTC peer connections (one audio + one video transceiver per peer)
-src/hooks/               local media, audio levels, captions, wake lock
-src/pages/               Home, Lobby, Meeting, Room (flow), StatusScreen
-src/components/          Stage (video layouts), ControlBar, Panels, Devices, UI bits
+api/                      Vercel Functions
+  socket.js                 meeting server (Socket.IO)
+  ice.js                    STUN / TURN servers for the browser
+  health.js                 setup check
+  stats.js                  usage totals for the home page
+server/
+  core.js                   rooms, signaling, chat, host controls, usage totals
+  store.js                  room state, in memory or in Redis
+  config.js                 settings and TURN credentials
+  index.js                  local and self-hosted server (npm start)
+src/
+  pages/                    Home, Room (join flow), Lobby, Meeting, Legal, StatusScreen
+  components/               Stage (video layouts), ControlBar, Panels, Devices, MiniWindow, UI parts
+  hooks/                    camera and mic, audio levels, captions, wake lock
+  lib/
+    signal.js               connection to the meeting server: reconnects, resume, handover
+    mesh.js                 WebRTC connections between participants
+    noise.js                AI noise removal chain
+    voiceGateWorklet.js     gate that silences leftover noise between words
+    recorder.js             local recording
+brand/                    logos
 ```
+
+## Support
+
+Openroom is made by [AnCode](https://www.ancode.space). If it's useful to you, you can [buy me a coffee](https://www.supportkori.com/smabtahinoor).
