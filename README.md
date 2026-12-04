@@ -56,8 +56,9 @@ Environment variables in Vercel → Settings → Environment Variables:
 | `VITE_CLERK_PUBLISHABLE_KEY` | your `pk_live_…` key |
 | `CLERK_SECRET_KEY` | your `sk_live_…` key (server only) |
 | `REDIS_URL` | added by the Upstash integration |
+| `METERED_TURN_DOMAIN` / `METERED_TURN_API_KEY` | optional TURN credentials from a Metered account |
 
-Redeploy after changing them. Check `https://<your-domain>/api/health`: it should say `"store":"redis"` and `"guestAccess":true`. The project needs Fluid compute, which is on by default for projects created since April 2025 (Settings → Functions).
+Redeploy after changing them. Check `https://<your-domain>/api/health`: it should say `"store":"redis"`, `"guestAccess":true` and `"turnConfigured":true`. The project needs Fluid compute, which is on by default for projects created since April 2025 (Settings → Functions).
 
 Media never touches Vercel: audio and video go directly between browsers. You can also self-host with `npm run build && npm start`, which keeps rooms in memory, or uses Redis when `REDIS_URL` is set.
 
@@ -91,6 +92,8 @@ Keep keys in git-ignored local files: the production publishable key goes in `.e
   TURN_USERNAME=user
   TURN_CREDENTIAL=secret
   ```
+
+  You can also create a free [Metered Open Relay](https://www.metered.ca/tools/openrelay/) account and set `METERED_TURN_DOMAIN` and `METERED_TURN_API_KEY` on the server. Openroom fetches the ICE credentials server-side so the API key is never sent to participants. The `/api/health` response reports whether TURN is configured.
 
 ## Notes
 

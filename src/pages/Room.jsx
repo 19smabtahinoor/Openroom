@@ -23,6 +23,7 @@ export default function Room() {
   const [joinData, setJoinData] = useState(null);
   const [joinError, setJoinError] = useState('');
   const [iceServers, setIceServers] = useState(DEFAULT_ICE);
+  const iceReady = useRef(Promise.resolve());
   const [connected, setConnected] = useState(false);
   // 'ok' | 'slow' (still trying) | 'down' (gave up waiting; it keeps retrying)
   const [link, setLink] = useState('ok');
@@ -39,9 +40,11 @@ export default function Room() {
   }, [auth.user?.name]);
 
   useEffect(() => {
-    fetch(`${SIGNAL_URL}/api/ice`)
+    iceReady.current = fetch(`${SIGNAL_URL}/api/ice`)
       .then((r) => r.json())
-      .then((d) => d?.iceServers?.length && setIceServers(d.iceServers))
+      .then((d) => {
+        if (d?.iceServers?.length) setIceServers(d.iceServers);
+      })
       .catch(() => {});
   }, []);
 
@@ -104,6 +107,7 @@ export default function Room() {
       setJoinError('');
       presentOnJoin.current = present;
       setPhase('joining');
+      await iceReady.current;
       const token = await auth.getToken().catch(() => null);
       socket.emit(
         'room:join',

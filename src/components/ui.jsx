@@ -71,8 +71,10 @@ export function TrackVideo({ track, stream, mirror, fit = 'cover', className = '
 }
 
 /** Plays a remote participant's audio on the chosen speaker. */
-export function RemoteAudio({ stream, sinkId }) {
+export function RemoteAudio({ stream, sinkId, onBlocked }) {
   const ref = useRef(null);
+  const onBlockedRef = useRef(onBlocked);
+  onBlockedRef.current = onBlocked;
   const audioStream = useMemo(() => {
     const t = stream?.getAudioTracks() || [];
     return t.length ? new MediaStream(t) : null;
@@ -81,7 +83,19 @@ export function RemoteAudio({ stream, sinkId }) {
     const a = ref.current;
     if (!a) return;
     a.srcObject = audioStream;
-    a.play?.().catch(() => {});
+    const play = () => {
+      if (!audioStream) {
+        onBlockedRef.current?.(false);
+        return;
+      }
+      const started = a.play?.();
+      started?.then(() => onBlockedRef.current?.(false)).catch((e) => {
+        if (e?.name === 'NotAllowedError') onBlockedRef.current?.(true);
+      });
+    };
+    play();
+    window.addEventListener('openroom:enable-audio', play);
+    return () => window.removeEventListener('openroom:enable-audio', play);
   }, [audioStream]);
   useEffect(() => {
     if (sinkId && ref.current?.setSinkId) ref.current.setSinkId(sinkId).catch(() => {});

@@ -170,7 +170,9 @@ export class Mesh {
    */
   applyBitrate() {
     const n = Math.max(1, this.peers.size);
-    const max = n <= 2 ? 1_500_000 : n <= 4 ? 800_000 : n <= 8 ? 450_000 : 250_000;
+    // Full mesh duplicates video to each peer. Keep video below typical
+    // home uplink capacity so it doesn't crowd out conversational audio.
+    const max = n === 1 ? 750_000 : n <= 3 ? 400_000 : n <= 7 ? 220_000 : 140_000;
     for (const p of this.peers.values()) {
       const a = p.senders.audio;
       if (a) {
@@ -189,6 +191,8 @@ export class Mesh {
       const params = s.getParameters();
       if (!params.encodings?.length) continue;
       params.encodings[0].maxBitrate = max;
+      params.encodings[0].priority = 'low';
+      params.encodings[0].networkPriority = 'low';
       s.setParameters(params).catch(() => {});
     }
   }

@@ -32,6 +32,7 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   const [createdAt, setCreatedAt] = useState(join.createdAt);
   const [streams, setStreams] = useState({});
   const [conn, setConn] = useState({});
+  const [blockedAudio, setBlockedAudio] = useState({});
   const [levels, setLevels] = useState({});
   const [activeSpeaker, setActiveSpeaker] = useState(null);
   const [panel, setPanel] = useState(null);
@@ -56,6 +57,7 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   const [saveToFile, setSaveToFile] = useState(true);
   const { toasts, push, dismiss } = useToasts();
   const meshRef = useRef(null);
+  const warnedPeers = useRef(new Set());
   const isHost = hostId === selfId;
   const localLevel = useTrackLevel(media.audioTrack, media.micOn);
 
@@ -97,7 +99,20 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
   useEffect(() => {
     const mesh = new Mesh(socket, iceServers, {
       onStreams: setStreams,
-      onConnState: (id, s) => setConn((c) => ({ ...c, [id]: s })),
+      onConnState: (id, s) => {
+        setConn((c) => ({ ...c, [id]: s }));
+        if (s === 'failed' && !warnedPeers.current.has(id)) {
+          warnedPeers.current.add(id);
+          const hasTurn = iceServers.some((server) =>
+            (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) => /^turns?:/i.test(url)),
+          );
+          push(
+            hasTurn
+              ? 'A participant could not connect. Try another network or check the TURN relay.'
+              : 'A participant could not connect. This server has no TURN relay for restricted networks.',
+          );
+        }
+      },
     });
     const { media: m } = latest.current;
     mesh.setTrack('audio', m.audioTrack);
@@ -166,6 +181,11 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
         });
         setConn((c) => {
           const n = { ...c };
+          delete n[id];
+          return n;
+        });
+        setBlockedAudio((m) => {
+          const n = { ...m };
           delete n[id];
           return n;
         });
@@ -729,8 +749,18 @@ export default function Meeting({ socket, code, join, media, name, avatar, getTo
         isHost={isHost}
       />
 
+      {Object.values(blockedAudio).some(Boolean) && (
+        <button className="meeting-audio-unlock" onClick={() => window.dispatchEvent(new Event('openroom:enable-audio'))}>
+          Tap to enable call audio
+        </button>
+      )}
       {remoteTiles.map((p) => (
-        <RemoteAudio key={p.id} stream={p.stream} sinkId={media.selected.audiooutput} />
+        <RemoteAudio
+          key={p.id}
+          stream={p.stream}
+          sinkId={media.selected.audiooutput}
+          onBlocked={(blocked) => setBlockedAudio((m) => (m[p.id] === blocked ? m : { ...m, [p.id]: blocked }))}
+        />
       ))}
 
       <Dialog open={layoutOpen} onClose={() => setLayoutOpen(false)} title="Change layout" dark>

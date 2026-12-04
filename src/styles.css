@@ -1349,6 +1349,24 @@ kbd {
 .meeting .icon-btn:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.08);
 }
+.meeting-audio-unlock {
+  position: fixed;
+  z-index: 8;
+  left: 50%;
+  bottom: 94px;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  border: 1px solid #8ab4f8;
+  border-radius: 999px;
+  background: #202b3d;
+  color: #e8f0fe;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+.meeting-audio-unlock:hover {
+  background: #2b3a52;
+}
 .offline-banner {
   display: flex;
   align-items: center;

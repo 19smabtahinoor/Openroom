@@ -28,7 +28,7 @@ app.use('/api', (_req, res, next) => {
   next();
 });
 app.get('/api/health', (_req, res) => res.json(health()));
-app.get('/api/ice', (_req, res) => res.json({ iceServers: iceServers() }));
+app.get('/api/ice', async (_req, res) => res.json({ iceServers: await iceServers() }));
 
 if (fs.existsSync(DIST)) {
   app.use(express.static(DIST));
@@ -48,4 +48,5 @@ server.listen(PORT, () => {
   console.log(`Openroom server listening on http://localhost:${PORT}`);
   console.log(h.authEnabled ? 'Google sign-in is available; guests can also join' : 'Guests can join (configure Clerk to enable Google sign-in)');
   console.log(`Rooms are kept in ${h.store}`);
+  console.log(h.turnConfigured ? 'TURN relay is configured for restricted networks' : 'STUN only: configure TURN for restricted networks');
 });
